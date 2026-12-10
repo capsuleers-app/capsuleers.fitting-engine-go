@@ -1103,23 +1103,6 @@ func BuildEcmProjectionReport(srcMod *ItemState, distance *float64, ctx *FitCont
 	return jsmath.Max(0, jsmath.Min(1, effectiveStrength/primary.strength)), true
 }
 
-// ApplyLegacyOverload: bonus di surriscaldamento dei moduli in OVERLOAD.
-func ApplyLegacyOverload(ctx *FitContext) {
-	for _, mod := range ctx.Modules {
-		if mod.State != types.StateOverload {
-			continue
-		}
-		for _, p := range overheatPairs {
-			srcAttr, tgtAttr := p[0], p[1]
-			bonus := getBaseOr(mod, srcAttr, 0)
-			if bonus == 0 {
-				continue
-			}
-			mod.AddAffliction(tgtAttr, aff("module", mod.ID, types.OpPostPercent, bonus/100, nil), 0)
-		}
-	}
-}
-
 // ApplyLegacyBastion: Bastion Module (effetto 6658).
 func ApplyLegacyBastion(ctx *FitContext) {
 	for _, mod := range ctx.Modules {
@@ -1371,7 +1354,7 @@ type commandBonus struct {
 // applicati anche alla nave che li monta (come in gioco). Porto di Fit.addCommandBonus +
 // __runCommandBoosts di pyfa: UNA voce per warfareBuffID su tutto il fit, sostituita solo da un |valore|
 // strettamente maggiore (a parita' resta la prima), quindi due burst con la stessa carica non si sommano.
-// Va chiamato DOPO ApplyLegacyOverload e PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine
+// Va chiamato PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine
 // runTime 'normal' e gli effetti AB/MWD (6730/6731) sono runTime 'late', quindi Rapid Deployment
 // (speedFactor) entra nella velocita' massima.
 func ApplyLegacyCommandBursts(ctx *FitContext) {

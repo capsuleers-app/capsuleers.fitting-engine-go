@@ -193,8 +193,6 @@ const attrWarpScrambleStatus = 104
 var projectionEcmEffectIdsEntries = []int{6470, 6685, 6714}
 var projectionEcmEffectIds = newIntSet(projectionEcmEffectIdsEntries)
 
-var overheatPairs = [][2]int{{1205, 51}, {1210, 64}, {1223, 20}, {1181, 73}, {1230, 84}, {1153, 68}}
-
 const bastionEffectId = 6658
 
 const skillLargeEnergyTurret = 3306
@@ -457,7 +455,6 @@ func ModifierEngineTables() []ModTable {
 		{Name: "ATTR_SIEGE_WARP_STATUS", Kind: "const", Const: attrSiegeWarpStatus},
 		{Name: "ATTR_WARP_SCRAMBLE_STATUS", Kind: "const", Const: attrWarpScrambleStatus},
 		{Name: "PROJECTION_ECM_EFFECT_IDS", Kind: "set", Ints: projectionEcmEffectIdsEntries},
-		{Name: "OVERHEAT_PAIRS", Kind: "pairs", Pairs: overheatPairs},
 		{Name: "BASTION_EFFECT_ID", Kind: "const", Const: bastionEffectId},
 		{Name: "SKILL_LARGE_ENERGY_TURRET", Kind: "const", Const: skillLargeEnergyTurret},
 		{Name: "SKILL_LARGE_HYBRID_TURRET", Kind: "const", Const: skillLargeHybridTurret},
