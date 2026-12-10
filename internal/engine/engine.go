@@ -282,7 +282,8 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	if opts.SpoolPercent != nil {
 		spool = *opts.SpoolPercent
 	}
-	ApplyLegacyOverload(ctx)
+	// Niente gestore di overload: i bonus dei moduli in OVERLOAD sono gli effetti dogma di categoria 5
+	// (overloadSelf*, applicati sopra con lo stacking pyfa); riapplicarli qui li raddoppiava.
 	// Command burst prima dei prop mod: pyfa applica i command boost a fine runTime 'normal', AB/MWD sono
 	// 'late' e leggono speedFactor gia' modificato (Rapid Deployment).
 	ApplyLegacyCommandBursts(ctx)

@@ -17,8 +17,10 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   pass `earliest` dei moduli → cariche (PRIMA del loro modulo: script/cristalli) → moduli → droni →
   fighter → mode → gestori legacy → derive. Le letture sono EAGER (quelle di pyfa lazy): una sorgente va
   applicata dopo tutto ciò che modifica gli attributi che inoltra (impianti 'Xyston' prima dei rig;
-  `RuntimeEarliestEffectIds` = Rig Synchronizer per tutti i moduli prima). Command burst: dopo l'overload e
-  PRIMA dei prop mod (Rapid Deployment entra nella velocita'), una voce per warfareBuffID come `addCommandBonus`.
+  `RuntimeEarliestEffectIds` = Rig Synchronizer per tutti i moduli prima). Command burst: PRIMA dei prop
+  mod (Rapid Deployment entra nella velocita'), una voce per warfareBuffID come `addCommandBonus`.
+  Overload: SOLO gli effetti dogma di categoria 5 (`AppliesAtState`), nessun gestore legacy (lo
+  raddoppiava: MWD surriscaldato +50% +50%). Fixture e harness non surriscaldano: coperto da `overload_test.go`.
 - `engine/modifier_engine.go`: dispatcher `modifierInfo` + ~85 gestori `applyLegacy*` + tabelle
   (`modifier_engine_tables.go`, `num_tables.go`): scaling skill per bonus di scafo, bonus di ruolo FLAT,
   effetti scalati dalla sec status, gruppi di stacking. Target delle skill del proprietario: droni,
