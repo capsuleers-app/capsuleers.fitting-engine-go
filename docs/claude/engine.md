@@ -17,7 +17,8 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   pass `earliest` dei moduli → cariche (PRIMA del loro modulo: script/cristalli) → moduli → droni →
   fighter → mode → gestori legacy → derive. Le letture sono EAGER (quelle di pyfa lazy): una sorgente va
   applicata dopo tutto ciò che modifica gli attributi che inoltra (impianti 'Xyston' prima dei rig;
-  `RuntimeEarliestEffectIds` = Rig Synchronizer per tutti i moduli prima).
+  `RuntimeEarliestEffectIds` = Rig Synchronizer per tutti i moduli prima). Command burst: dopo l'overload e
+  PRIMA dei prop mod (Rapid Deployment entra nella velocita'), una voce per warfareBuffID come `addCommandBonus`.
 - `engine/modifier_engine.go`: dispatcher `modifierInfo` + ~85 gestori `applyLegacy*` + tabelle
   (`modifier_engine_tables.go`, `num_tables.go`): scaling skill per bonus di scafo, bonus di ruolo FLAT,
   effetti scalati dalla sec status, gruppi di stacking. Target delle skill del proprietario: droni,

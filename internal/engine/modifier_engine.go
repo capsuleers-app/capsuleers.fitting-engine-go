@@ -1361,8 +1361,21 @@ func operationByDbuffName(name string) (types.ModifierOperation, bool) {
 	return "", false
 }
 
-// ApplyLegacyCommandBursts: Command Burst (Warfare Link) caricati con una carica che porta i buff.
+// commandBonus e' una voce di Fit.commandBonuses di pyfa: valore del buff e modulo che lo porta.
+type commandBonus struct {
+	value float64
+	mod   *ItemState
+}
+
+// ApplyLegacyCommandBursts: Command Burst (Warfare Link) attivi e caricati con una carica che porta i buff,
+// applicati anche alla nave che li monta (come in gioco). Porto di Fit.addCommandBonus +
+// __runCommandBoosts di pyfa: UNA voce per warfareBuffID su tutto il fit, sostituita solo da un |valore|
+// strettamente maggiore (a parita' resta la prima), quindi due burst con la stessa carica non si sommano.
+// Va chiamato DOPO ApplyLegacyOverload e PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine
+// runTime 'normal' e gli effetti AB/MWD (6730/6731) sono runTime 'late', quindi Rapid Deployment
+// (speedFactor) entra nella velocita' massima.
 func ApplyLegacyCommandBursts(ctx *FitContext) {
+	bonuses := omap.New[float64, commandBonus]()
 	for _, mod := range ctx.Modules {
 		if !activeOrOverload(mod) {
 			continue
@@ -1391,8 +1404,14 @@ func ApplyLegacyCommandBursts(ctx *FitContext) {
 			if value == 0 {
 				continue
 			}
-			applyCommandBuff(buffID, value, mod, ctx)
+			if prev, ok := bonuses.Get(buffID); !ok || math.Abs(prev.value) < math.Abs(value) {
+				bonuses.Set(buffID, commandBonus{value: value, mod: mod})
+			}
 		}
+	}
+	for i := 0; i < bonuses.Len(); i++ {
+		buffID, b := bonuses.At(i)
+		applyCommandBuff(buffID, b.value, b.mod, ctx)
 	}
 }
 
