@@ -283,12 +283,14 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 		spool = *opts.SpoolPercent
 	}
 	ApplyLegacyOverload(ctx)
+	// Command burst prima dei prop mod: pyfa applica i command boost a fine runTime 'normal', AB/MWD sono
+	// 'late' e leggono speedFactor gia' modificato (Rapid Deployment).
+	ApplyLegacyCommandBursts(ctx)
 	ApplyLegacyPropMods(ctx)
 	ApplyLegacyEntosisLink(ctx)
 	ApplyLegacyCapitalEhe(ctx)
 	ApplyLegacyHicBubble(ctx)
 	ApplyLegacyMjdSigBloom(ctx)
-	ApplyLegacyCommandBursts(ctx)
 	ApplyLegacyCapBoosterInjection(ctx)
 	ApplyLegacyDoomsdaySelfEffects(ctx)
 	ApplyLegacyBastion(ctx)
