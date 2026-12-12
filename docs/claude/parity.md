@@ -37,7 +37,7 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
 - `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
-  `Summary ext: N passed, 0 failed.` (oggi 528, 12 scenari + 3 pending).
+  `Summary ext: N passed, 0 failed.` (oggi 794, 17 scenari + 3 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
   aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
@@ -45,6 +45,11 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   925 casi): 727 uguali a pyfa; il resto è indipendente dai beacon (già senza beacon: DPS bomba Manticore,
   fighter Thanatos, cap del Vexor con neut/nos/smartbomb) più il cap del Punisher sotto Pulsar C4
   (cicli arrotondati da noi, troncati con int() in pyfa) e 29193/30391, che pyfa non sa proiettare.
+  Bomba e fighter risolti in fix/fighter-bomb-dps (scenari `dps-*`): ciclo d'arma + `moduleReactivationDelay`,
+  durata per abilità fighter, squadrone limitato a `fighterSquadronMaxSize`, abilità accese come pyfa.
+- Schema: `offense.droneDps` = droni + fighter (come `getDroneDps` di pyfa); per item, sommati per tipo,
+  `offense.droneDpsByType.<typeID>`, `offense.fighterAbilityDps.<typeID>.<effectID>` e
+  `offense.fighterAbilityEnabled.<typeID>.<effectID>` (= `drones[id].dps`, `fighters[id].abilities`).
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.

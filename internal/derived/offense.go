@@ -4,6 +4,7 @@ package derived
 import (
 	"fmt"
 	"math"
+	"sort"
 
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/effects"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/engine"
@@ -184,41 +185,113 @@ func ComputeOffense(ctx *engine.FitContext, dataset *types.FittingDataset, fit *
 	}
 }
 
+// Abilita' dei fighter (pyfa eos/saveddata/fighterAbility.py + fighter.py).
+const (
+	fighterAbilityAttackM    = 6465
+	fighterAbilityMissiles   = 6431
+	fighterAbilityMWD        = 6441
+	fighterAbilityEvasive    = 6439
+	attrFighterSquadronMaxSz = 2215
+)
+
+// fighterAbilityNotImplemented: abilita' senza handler in pyfa (Effect.isImplemented falso al pin):
+// MicroJumpDrive, Tackle, Kamikaze. Non si accendono mai di default.
+var fighterAbilityNotImplemented = map[int]bool{6442: true, 6464: true, 6554: true}
+
+// fighterDamageAbility: attributi (prefisso pyfa) delle abilita' d'attacco che pyfa accende di default.
+// LaunchBomb (6485) non si accende mai di default (viene dopo AttackM in tutti i fighter che la hanno).
+type fighterDamageAbility struct{ em, thm, kin, exp, mult, duration int }
+
+var fighterDamageAbilities = map[int]fighterDamageAbility{
+	fighterAbilityAttackM:  {2227, 2228, 2229, 2230, 2226, 2233}, // fighterAbilityAttackMissile*
+	fighterAbilityMissiles: {2131, 2132, 2133, 2134, 2130, 2182}, // fighterAbilityMissiles*
+}
+
+// FighterAbilityResult: un'abilita' del fighter con stato di default e DPS dello squadrone.
+type FighterAbilityResult struct {
+	EffectID     int
+	Enabled      bool
+	Dps          float64
+	Alpha        float64
+	CycleSeconds float64
+	Damages      types.DamageSplit
+}
+
+// FighterSquadronSize e' Fighter.amount di pyfa: int(count), e da fighterSquadronMaxSize in su la
+// dimensione massima (modificata) dello squadrone.
+func FighterSquadronSize(fighter *engine.ItemState, count float64) float64 {
+	amount := math.Trunc(count)
+	maxSize := fighter.GetFinal(attrFighterSquadronMaxSz, 0)
+	if maxSize > 0 && amount >= maxSize {
+		amount = math.Trunc(maxSize)
+	}
+	return amount
+}
+
+// FighterAbilities: tutte le abilita' del fighter in ordine di effectID (l'ordine di pyfa), accese come
+// nel costruttore di Fighter di pyfa (AttackM sempre; le altre implementate, tranne MWD ed Evasive
+// Maneuvers, solo se nessun AttackM e' gia' acceso prima di loro), con il DPS di Fighter.getDpsPerEffect
+// (factorReload spento: ciclo = durata dell'abilita').
+func FighterAbilities(fighter *engine.ItemState, count float64) []FighterAbilityResult {
+	ids := append([]int(nil), fighter.EffectIDs.Values()...)
+	sort.Ints(ids)
+	amount := FighterSquadronSize(fighter, count)
+	out := make([]FighterAbilityResult, 0, len(ids))
+	standardAttackActive := false
+	for _, eid := range ids {
+		enabled := false
+		if !fighterAbilityNotImplemented[eid] {
+			if eid == fighterAbilityAttackM {
+				enabled = true
+				standardAttackActive = true
+			} else if !standardAttackActive && eid != fighterAbilityMWD && eid != fighterAbilityEvasive {
+				enabled = true
+			}
+		}
+		r := FighterAbilityResult{EffectID: eid, Enabled: enabled}
+		if a, ok := fighterDamageAbilities[eid]; ok && enabled && amount > 0 {
+			durMs := fighter.GetFinal(a.duration, 0)
+			if durMs > 0 {
+				em := fighter.GetFinal(a.em, 0)
+				thm := fighter.GetFinal(a.thm, 0)
+				kin := fighter.GetFinal(a.kin, 0)
+				exp := fighter.GetFinal(a.exp, 0)
+				mult := fighter.GetFinal(a.mult, 1)
+				sumDmg := em + thm + kin + exp
+				r.Alpha = float64(sumDmg*mult) * amount
+				r.Dps = r.Alpha / (durMs / 1000)
+				r.CycleSeconds = durMs / 1000
+				r.Damages = types.DamageSplit{
+					Em: float64((em * mult) * amount), Thermal: float64((thm * mult) * amount),
+					Kinetic: float64((kin * mult) * amount), Explosive: float64((exp * mult) * amount),
+					Total: float64((sumDmg * mult) * amount),
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 func fighterContributionFor(fighter *engine.ItemState, count float64, _ *engine.FitContext, _ *types.FittingDataset) *types.WeaponContribution {
 	totalAlpha, totalDps, primaryCycle := 0.0, 0.0, 0.0
 	damages := types.DamageSplit{}
-
-	// Attack missile (effetto 6465) e attacco secondario (6431): stesso schema, attributi diversi.
-	ability := func(effectID, aEm, aThm, aKin, aExp, aMult int, setPrimary func(durMs float64)) {
-		if !fighter.EffectIDs.Has(effectID) {
-			return
+	for _, a := range FighterAbilities(fighter, count) {
+		if a.Dps == 0 {
+			continue
 		}
-		em := fighter.GetFinal(aEm, 0)
-		thm := fighter.GetFinal(aThm, 0)
-		kin := fighter.GetFinal(aKin, 0)
-		exp := fighter.GetFinal(aExp, 0)
-		mult := fighter.GetFinal(aMult, 1)
-		durMs := fighter.GetFinal(2233, 0)
-		if durMs > 0 {
-			sumDmg := em + thm + kin + exp
-			alpha := float64(sumDmg*mult) * count
-			dps := alpha / (durMs / 1000)
-			totalAlpha += alpha
-			totalDps += dps
-			damages.Em += float64((em * mult) * count)
-			damages.Thermal += float64((thm * mult) * count)
-			damages.Kinetic += float64((kin * mult) * count)
-			damages.Explosive += float64((exp * mult) * count)
-			damages.Total += float64((sumDmg * mult) * count)
-			setPrimary(durMs)
+		totalAlpha += a.Alpha
+		totalDps += a.Dps
+		damages.Em += a.Damages.Em
+		damages.Thermal += a.Damages.Thermal
+		damages.Kinetic += a.Damages.Kinetic
+		damages.Explosive += a.Damages.Explosive
+		damages.Total += a.Damages.Total
+		// Ciclo dell'attacco principale (AttackM), altrimenti della prima abilita' d'attacco.
+		if a.EffectID == fighterAbilityAttackM || primaryCycle == 0 {
+			primaryCycle = a.CycleSeconds
 		}
 	}
-	ability(6465, 2227, 2228, 2229, 2230, 2226, func(durMs float64) { primaryCycle = durMs / 1000 })
-	ability(6431, 2131, 2132, 2133, 2134, 2130, func(durMs float64) {
-		if primaryCycle == 0 {
-			primaryCycle = durMs / 1000
-		}
-	})
 
 	if totalDps == 0 {
 		return nil
@@ -231,7 +304,7 @@ func fighterContributionFor(fighter *engine.ItemState, count float64, _ *engine.
 			ExplosionRadius: fighter.GetFinal(2125, 0), ExplosionVelocity: fighter.GetFinal(2126, 0),
 			Drf: fighter.GetFinal(2127, 0), FlightRange: 0,
 		},
-		Count: count,
+		Count: FighterSquadronSize(fighter, count),
 	}
 }
 
@@ -265,15 +338,19 @@ func readReloadInfo(module *engine.ItemState) (reloadSeconds, chargesPerLoad flo
 	return reloadSeconds, jsmath.Max(1, chargesPerLoad)
 }
 
-func computeSustainedDps(alpha, cycleSeconds, reloadSeconds, chargesPerLoad float64) float64 {
+// computeSustainedDps e' Module.getCycleParameters di pyfa con factorReload: chargesPerLoad cicli di
+// cycleSeconds + reactivationSeconds, l'ultimo col reload al posto della riattivazione; un reload che
+// non supera la riattivazione avviene durante l'inattivita' (nessun costo).
+func computeSustainedDps(alpha, cycleSeconds, reactivationSeconds, reloadSeconds, chargesPerLoad float64) float64 {
 	if cycleSeconds <= 0 {
 		return 0
 	}
-	if reloadSeconds <= 0 || chargesPerLoad <= 0 {
-		return alpha / cycleSeconds
+	period := cycleSeconds + reactivationSeconds
+	if reloadSeconds <= 0 || chargesPerLoad <= 0 || reactivationSeconds >= reloadSeconds {
+		return alpha / period
 	}
 	damagePerLoad := chargesPerLoad * alpha
-	timePerLoad := float64(chargesPerLoad*cycleSeconds) + reloadSeconds
+	timePerLoad := float64(chargesPerLoad*cycleSeconds) + float64((chargesPerLoad-1)*reactivationSeconds) + reloadSeconds
 	return damagePerLoad / timePerLoad
 }
 
@@ -326,9 +403,12 @@ func weaponContributionFor(module *engine.ItemState, ctx *engine.FitContext, dat
 	}
 
 	alpha := damages.Total * cycle.DamageMultiplier
-	dps := alpha / cycle.CycleSeconds
+	// pyfa: il ciclo medio e' l'attivazione piu' moduleReactivationDelay (bomb launcher, defender).
+	// cycleSeconds del breakdown resta il solo tempo di attivazione.
+	reactivationSeconds := module.GetFinal(attrReactivationMs, 0) / 1000
+	dps := alpha / (cycle.CycleSeconds + reactivationSeconds)
 	reloadSeconds, chargesPerLoad := readReloadInfo(module)
-	sustainedDps := computeSustainedDps(alpha, cycle.CycleSeconds, reloadSeconds, chargesPerLoad)
+	sustainedDps := computeSustainedDps(alpha, cycle.CycleSeconds, reactivationSeconds, reloadSeconds, chargesPerLoad)
 
 	// Vorton Projector: catena di bersagli (serie geometrica).
 	vortonChainSpecs := [2][3]int{{8037, 3037, 1353}, {6447, 2104, 2106}}

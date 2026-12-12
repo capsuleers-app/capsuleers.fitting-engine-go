@@ -40,8 +40,9 @@ func (f *flat) filter(keep func(string) bool) *flat {
 
 func pct(resonanceResist float64) float64 { return resonanceResist * 100 }
 
-// oursToSchema maps our engine's derived block onto the common schema (matches pyfa_oracle).
-func oursToSchema(d *fitengine.DerivedStats) *flat {
+// oursToSchema maps our engine's output onto the common schema (matches pyfa_oracle).
+func oursToSchema(c *fitengine.ComputedFit) *flat {
+	d := &c.Derived
 	f := newFlat()
 	fit, def, off, cp, nav, tgt := d.Fitting, d.Defense, d.Offense, d.Capacitor, d.Navigation, d.Targeting
 	f.set("fitting.cpuUsed", fit.CpuUsed)
@@ -69,7 +70,8 @@ func oursToSchema(d *fitengine.DerivedStats) *flat {
 	f.set("defense.ehpHull", def.Hull.EhpAgainstProfile)
 	f.set("defense.ehpTotal", def.EhpTotalAgainstProfile)
 	f.set("offense.weaponDps", off.WeaponDps)
-	f.set("offense.droneDps", off.DroneDps)
+	// pyfa's getDroneDps() counts drones AND fighters.
+	f.set("offense.droneDps", off.DroneDps+off.FighterDps)
 	f.set("offense.totalDps", off.TotalDps)
 	// pyfa's getWeaponVolley() counts every weapon EXCEPT drones/fighters: subtract only those.
 	alpha := 0.0
@@ -79,6 +81,23 @@ func oursToSchema(d *fitengine.DerivedStats) *flat {
 		}
 	}
 	f.set("offense.alphaStrike", alpha)
+	// Per item (pyfa Drone.getDps, Fighter.getDpsPerEffect + FighterAbility.active), summed per type so
+	// that the key does not depend on the order of the stacks: drones[id].dps, fighters[id].abilities.
+	for i := 0; i < c.Drones.Len(); i++ {
+		_, dr := c.Drones.At(i)
+		k := "offense.droneDpsByType." + itoa(dr.TypeID)
+		prev, _ := f.vals[k].(float64)
+		f.set(k, prev+dr.Dps)
+	}
+	for i := 0; i < c.Fighters.Len(); i++ {
+		_, fg := c.Fighters.At(i)
+		for _, a := range fg.Abilities {
+			k := itoa(fg.TypeID) + "." + itoa(a.EffectID)
+			prev, _ := f.vals["offense.fighterAbilityDps."+k].(float64)
+			f.set("offense.fighterAbilityDps."+k, prev+a.Dps)
+			f.set("offense.fighterAbilityEnabled."+k, a.Enabled)
+		}
+	}
 	f.set("capacitor.capacity", cp.Capacity)
 	f.set("capacitor.stable", cp.Stable)
 	if cp.Stable {

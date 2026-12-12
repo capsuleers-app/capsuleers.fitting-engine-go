@@ -160,7 +160,7 @@ func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *ty
 	if err != nil {
 		return nil, err
 	}
-	return oursToSchema(&c.Derived), nil
+	return oursToSchema(c), nil
 }
 
 type extFixtureFile struct {

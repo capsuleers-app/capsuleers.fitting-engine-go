@@ -118,9 +118,34 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	for _, f := range st.Fighters {
 		fighters.Set(f.ID, FighterComputed{FitFighterID: f.ID, TypeID: f.TypeID, Attributes: engine.SnapshotMap(f), Abilities: []FighterAbility{}})
 	}
+	// Stesso ordine del TS: snapshot (nave, moduli, droni, fighter), poi le statistiche derivate.
+	ship := engine.SnapshotMap(st.Ship)
+	derivedStats := deriveStats(st.Ctx, dataset, opts.DamageProfile, fit, st.ProjectionReports)
+	// DPS per stack di droni = la sua riga DRONE del breakdown (pyfa Drone.getDps, droni attivi).
+	for _, b := range derivedStats.Offense.Breakdown {
+		if dr := drones.Ptr(b.SourceID); b.Kind == "DRONE" && dr != nil && dr.TypeID == b.TypeID {
+			dr.Dps = b.Dps
+		}
+	}
+	// Abilita' per squadrone (pyfa Fighter.getDpsPerEffect): stato di default e DPS dello squadrone.
+	for i := range fit.Fighters {
+		ff := &fit.Fighters[i]
+		fc := fighters.Ptr(ff.ID)
+		if fc == nil {
+			continue
+		}
+		for _, f := range st.Fighters {
+			if f.ID != ff.ID {
+				continue
+			}
+			for _, a := range derived.FighterAbilities(f, ff.Count) {
+				fc.Abilities = append(fc.Abilities, FighterAbility{EffectID: a.EffectID, Enabled: a.Enabled, Dps: a.Dps})
+			}
+			break
+		}
+	}
 	return &ComputedFit{
-		Fit: fit, Ship: engine.SnapshotMap(st.Ship), Modules: modules, Drones: drones, Fighters: fighters,
-		Derived: deriveStats(st.Ctx, dataset, opts.DamageProfile, fit, st.ProjectionReports),
+		Fit: fit, Ship: ship, Modules: modules, Drones: drones, Fighters: fighters, Derived: derivedStats,
 	}, nil
 }
 
