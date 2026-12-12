@@ -117,6 +117,14 @@ func (sc scenario) spec() fitSpec {
 		s.CommandFits = append(s.CommandFits, types.CommandFit{Fit: *toOurFit(c.Fit.toSpec("")),
 			Active: c.Active == nil || *c.Active})
 	}
+	for _, p := range sc.ProjectedFits {
+		amount := 1
+		if p.Amount != nil {
+			amount = *p.Amount
+		}
+		s.ProjectedFits = append(s.ProjectedFits, types.ProjectedFit{Fit: *toOurFit(p.Fit.toSpec("")),
+			Amount: amount, ProjectionRange: p.ProjectionRange, Active: p.Active == nil || *p.Active})
+	}
 	s.oracleExtra = map[string]json.RawMessage{}
 	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits"} {
 		if v, ok := sc.raw[k]; ok {
@@ -179,7 +187,7 @@ func uniformProfile() *types.DamageProfile {
 func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *types.DamageProfile, spec fitSpec) (*flat, error) {
 	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
 		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent,
-		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits})
+		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits, ProjectedFits: spec.ProjectedFits})
 	if err != nil {
 		return nil, err
 	}

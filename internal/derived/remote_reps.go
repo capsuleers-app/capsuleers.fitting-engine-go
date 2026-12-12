@@ -218,3 +218,56 @@ func droneCountActive(fit *types.Fit, id string) float64 {
 	}
 	return 0
 }
+
+// pyfaGlobalDefaultSpool: eos.config.settings['globalDefaultSpoolupPercentage'] di pyfa, lo spool con cui
+// l'handler 7166 (Mutadaptive proiettata) riempie fit._armorRr.
+const pyfaGlobalDefaultSpool = 1.0
+
+// appliedRr e' Fit.__getAppliedRr di pyfa: rendimenti decrescenti delle riparazioni remote ricevute (il peso
+// usa il ciclo troncato al secondo intero, il valore il ciclo vero).
+func appliedRr(list [][2]float64) float64 {
+	totalRaw := 0.0
+	for _, e := range list {
+		totalRaw += e[0] / math.Trunc(e[1])
+	}
+	const rrAddition, rrMultiplier = 7000.0, 20.0
+	applied := 0.0
+	for _, e := range list {
+		amount, cycle := e[0], e[1]
+		rrps := amount / math.Trunc(cycle)
+		modifiedRrps := rrAddition + float64(rrps*rrMultiplier)
+		x := (rrps+modifiedRrps)/(totalRaw+modifiedRrps) - 1
+		rrpsMult := 1 - float64(x*x)
+		applied += float64(rrpsMult*amount) / cycle
+	}
+	return applied
+}
+
+// IncomingRemoteRepsTotals: derived.incomingReps dalle voci raccolte al passo di proiezione (pyfa
+// _getAppliedShieldRr/_getAppliedArmorRr/_getAppliedHullRr e le due armature a spool 0 e 1).
+func IncomingRemoteRepsTotals(entries []engine.IncomingRep) types.IncomingRemoteReps {
+	var shield, armor, armorPre, armorFull, hull [][2]float64
+	for _, e := range entries {
+		switch e.Layer {
+		case "SHIELD":
+			shield = append(shield, [2]float64{e.Amount, e.CycleSec})
+		case "HULL":
+			hull = append(hull, [2]float64{e.Amount, e.CycleSec})
+		case "ARMOR":
+			if !e.Mutadapt {
+				armor = append(armor, [2]float64{e.Amount, e.CycleSec})
+				armorPre = append(armorPre, [2]float64{e.Amount, e.CycleSec})
+				armorFull = append(armorFull, [2]float64{e.Amount, e.CycleSec})
+				continue
+			}
+			at := func(spool float64) [2]float64 {
+				return [2]float64{e.Amount * (1 + SpoolupScale(e.SpoolMax, e.SpoolStep, spool)), e.CycleSec}
+			}
+			armor = append(armor, at(pyfaGlobalDefaultSpool))
+			armorPre = append(armorPre, at(0))
+			armorFull = append(armorFull, at(1))
+		}
+	}
+	return types.IncomingRemoteReps{Shield: appliedRr(shield), Armor: appliedRr(armor), Hull: appliedRr(hull),
+		ArmorPreSpool: appliedRr(armorPre), ArmorFullSpool: appliedRr(armorFull)}
+}

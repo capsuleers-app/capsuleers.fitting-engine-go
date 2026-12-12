@@ -30,6 +30,8 @@ type (
 	CommandLink           = types.CommandLink
 	CommandBonus          = types.CommandBonus
 	CommandFit            = types.CommandFit
+	ProjectedFit          = types.ProjectedFit
+	IncomingRemoteReps    = types.IncomingRemoteReps
 )
 
 // CommandLinkTypes: i linkType accettati da CommandLinks (chiavi di COMMAND_LINK_DEFS di pyfa, nel suo ordine).
@@ -100,6 +102,8 @@ type DerivedStats struct {
 	Bombing         types.BombingStats
 	// CommandBonuses: buff di comando applicati al fit (fit comando, link generici, burst locali).
 	CommandBonuses []types.CommandBonus
+	// IncomingReps: riparazioni remote ricevute dalle sorgenti proiettate, dopo i rendimenti decrescenti.
+	IncomingReps types.IncomingRemoteReps
 }
 
 type ComputedFit struct {
@@ -156,6 +160,7 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	if derivedStats.CommandBonuses == nil {
 		derivedStats.CommandBonuses = []types.CommandBonus{}
 	}
+	derivedStats.IncomingReps = derived.IncomingRemoteRepsTotals(st.IncomingReps)
 	// DPS per stack di droni = la sua riga DRONE del breakdown (pyfa Drone.getDps, droni attivi).
 	for _, b := range derivedStats.Offense.Breakdown {
 		if dr := drones.Ptr(b.SourceID); b.Kind == "DRONE" && dr != nil && dr.TypeID == b.TypeID {

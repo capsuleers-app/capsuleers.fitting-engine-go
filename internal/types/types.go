@@ -464,6 +464,19 @@ type CommandFit struct {
 	Active       bool
 }
 
+// ProjectedFit: un fit intero che proietta i suoi moduli, droni e fighter sul fit principale (pyfa
+// projectedFits, CalcType.PROJECTED), dopo il calcolo locale e dopo i Projected singoli. Amount = copie
+// identiche (ogni effetto ripetuto Amount volte, <1 = nessuna); ProjectionRange = distanza in metri per i
+// moduli (nil = nessuna caduta di portata), droni e fighter sempre a 0 come pyfa. Il fit proiettato si
+// calcola con le SUE skill (SkillProfile nil = All V), senza i propri annidati: un solo livello.
+type ProjectedFit struct {
+	Fit             Fit
+	SkillProfile    *SkillProfile
+	Amount          int
+	ProjectionRange *float64
+	Active          bool
+}
+
 // TargetProfile (types.ts).
 type TargetProfile struct {
 	ID              *string

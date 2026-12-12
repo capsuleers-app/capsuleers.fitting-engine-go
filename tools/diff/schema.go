@@ -130,7 +130,24 @@ func oursToSchema(c *fitengine.ComputedFit) *flat {
 	remoteRepsToSchema(f, c)
 	miningToSchema(f, c)
 	bombingToSchema(f, c)
+	incomingRepsToSchema(f, c)
 	return f
+}
+
+// incomingRepsToSchema: remote repairs received from projected sources after pyfa's diminishing returns
+// (Fit._getApplied*Rr), derived.incomingReps.
+func incomingRepsToSchema(f *flat, c *fitengine.ComputedFit) {
+	in := c.Derived.IncomingReps
+	for _, kv := range []struct {
+		k string
+		v float64
+	}{{"shield", in.Shield}, {"armor", in.Armor}, {"hull", in.Hull}, {"armorPreSpool", in.ArmorPreSpool}, {"armorFullSpool", in.ArmorFullSpool}} {
+		if math.IsInf(kv.v, 0) || math.IsNaN(kv.v) {
+			f.set("incomingReps."+kv.k, nil)
+			continue
+		}
+		f.set("incomingReps."+kv.k, kv.v)
+	}
 }
 
 // miningToSchema: pyfa Fit.calculatemining (m³/s) and, summed per type, modules[id].miningYield/Drain of

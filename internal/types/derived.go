@@ -120,6 +120,9 @@ type ProjectedEffectReport struct {
 	JamChance *float64
 	PerSecond *float64
 	Summary   string
+	// SourceFitIndex: indice in projectedFits della sorgente (nil = un Projected singolo). Un rapporto per
+	// item (droni: per drone attivo) e per copia (Amount copie = Amount rapporti uguali).
+	SourceFitIndex *int `encode:"null"`
 }
 
 // CommandBonus: un buff di comando applicato al fit (Fit.commandBonuses di pyfa dopo addCommandBonus: una
@@ -133,6 +136,15 @@ type CommandBonus struct {
 	SourceKind    string
 	SourceIndex   *int `encode:"null"`
 	SourceID      string
+}
+
+// IncomingRemoteReps: riparazioni remote ricevute al secondo dalle sorgenti proiettate (Projected singoli e
+// projectedFits), dopo i rendimenti decrescenti di pyfa (Fit._getApplied*Rr: tempo di ciclo troncato al
+// secondo intero nel peso, RR_ADDITION 7000, RR_MULTIPLIER 20). Armatura Mutadaptive allo spool di default
+// di pyfa (1), a 0 e a 1. Non sommate a derived.tank (pyfa le somma in fit.tank).
+type IncomingRemoteReps struct {
+	Shield, Armor, Hull           float64
+	ArmorPreSpool, ArmorFullSpool float64
 }
 
 // RemoteRepRates: riparazione remota in uscita al secondo (HP/s; capacitore in GJ/s), RRTypes di pyfa.

@@ -57,6 +57,9 @@ type ItemState struct {
 	AttrSchema *types.Table[types.SdeAttribute]
 
 	Attrs *omap.Map[int, *ModifiedAttribute]
+	// ProjectedFrom: "fit:<i>" se l'item appartiene a projectedFits[i] (afflictions 'projected'
+	// "fit:<i>:<id>"); vuoto per gli item del fit e per i Projected singoli.
+	ProjectedFrom string
 }
 
 // NewItemState e' il costruttore di ItemState.
@@ -311,4 +314,13 @@ func MakeModeState(modeTypeID int, t *types.SdeType) *ItemState {
 // ShipHardpoints: torrette e lanciatori della nave.
 func ShipHardpoints(ship *ItemState) (turret, launcher float64) {
 	return ship.GetFinal(AttrTurretHardpoints, 0), ship.GetFinal(AttrLauncherHardpoints, 0)
+}
+
+// AfflictionSource: tipo e id di sorgente delle afflictions dell'item ('projected' "fit:<i>:<id>" per gli
+// item di un fit proiettato).
+func (s *ItemState) AfflictionSource(kind string) (string, string) {
+	if s.ProjectedFrom != "" {
+		return "projected", s.ProjectedFrom + ":" + s.ID
+	}
+	return kind, s.ID
 }

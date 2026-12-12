@@ -248,10 +248,11 @@ type fitSpec struct {
 	// SpoolPercent: spool dei riparatori remoti (0..1), a entrambi gli engine; nil = default (1).
 	SpoolPercent *float64
 	// CommandLinks: link generici (engine; all'oracolo vanno verbatim in oracleExtra).
-	CommandLinks []types.CommandLink
-	CommandFits  []types.CommandFit
-	oracleExtra  map[string]json.RawMessage
-	extraTypes   []int
+	CommandLinks  []types.CommandLink
+	CommandFits   []types.CommandFit
+	ProjectedFits []types.ProjectedFit
+	oracleExtra   map[string]json.RawMessage
+	extraTypes    []int
 }
 
 func weaponList(p *pool, kind string) []*types.SdeType {

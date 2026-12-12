@@ -49,6 +49,10 @@ const (
 	PassPeer     ApplyPass = "peer"
 	PassOutgoing ApplyPass = "outgoing"
 	PassEarliest ApplyPass = "earliest"
+	// PassProjected: item di un fit proiettato gia' calcolato: SOLO i modificatori verso il bersaglio
+	// (domain targetID), come pyfa che sotto forceProjected esegue solo gli effetti 'projected' (niente
+	// effetti propri, di overheat ne' della carica, gia' entrati nel calcolo del fit sorgente).
+	PassProjected ApplyPass = "projected"
 )
 
 // isPeerModifier: i target del modificatore includono un impianto o un booster?
@@ -86,7 +90,7 @@ func ApplySourceItem(source *ItemState, ctx *FitContext, dataset *types.FittingD
 			continue
 		}
 		// Parita' pyfa: uno scram/disruptor proiettato ferma gli effetti 6441 e 6442 sul bersaglio.
-		if isLocalModule && ctx.StoppedLocalEffectIDs.Has(eid) {
+		if isLocalModule && pass != PassProjected && ctx.StoppedLocalEffectIDs.Has(eid) {
 			continue
 		}
 		// I drawback di un booster sono opt-in (default spenti).
@@ -102,6 +106,9 @@ func ApplySourceItem(source *ItemState, ctx *FitContext, dataset *types.FittingD
 		}
 		for i := range effect.ModifierInfo {
 			mi := &effect.ModifierInfo[i]
+			if pass == PassProjected && mi.Domain != "targetID" && mi.Domain != "target" {
+				continue
+			}
 			if pass == PassPeer || pass == PassOutgoing {
 				peer := isPeerModifier(source, mi, ctx, effect.ID)
 				if pass == PassPeer {
@@ -181,8 +188,9 @@ func ApplyLegacyFighterProjection(fighter *ItemState, ctx *FitContext) []Fighter
 		pen := fighter.GetFinal(attrFighterWebSpeedPen, 0)
 		if pen != 0 {
 			g := fmt.Sprintf("default:%d", attrMaxVel)
+			srcKind, srcID := fighter.AfflictionSource("fighter")
 			ctx.Ship.AddAffliction(attrMaxVel, types.ModifierAffliction{
-				SourceKind: "fighter", SourceID: fighter.ID, Operation: types.OpPostPercent,
+				SourceKind: srcKind, SourceID: srcID, Operation: types.OpPostPercent,
 				Value: pen / 100, StackingGroup: &g,
 			}, 0)
 		}
@@ -257,9 +265,10 @@ func ApplyOneModifier(source *ItemState, effect *types.SdeEffect, mi *types.SdeM
 
 	// Il gruppo di stacking si decide PER BERSAGLIO.
 	for _, target := range targets {
+		srcKind, srcID := source.AfflictionSource(mapSourceKind(source.Kind))
 		affliction := types.ModifierAffliction{
-			SourceKind:            mapSourceKind(source.Kind),
-			SourceID:              source.ID,
+			SourceKind:            srcKind,
+			SourceID:              srcID,
 			Operation:             op,
 			Value:                 value,
 			StackingGroup:         computeStackingGroup(source, mi, dataset, effect, target, ctx),
@@ -850,6 +859,9 @@ type projectionDef struct {
 	skillID  int
 	pairs    [][2]int // (srcAttr, tgtAttr)
 	friendly bool
+	// entity: effetti dei droni (6690-6694): niente caduta di portata, effetto pieno se maxRange >= distanza
+	// (pyfa: `if maxRange < (projectionRange or 0): return`).
+	entity bool
 }
 
 var (
@@ -886,12 +898,22 @@ var projectionEwarDefs = []projectionDef{
 		{1028 /* scanLadarStrengthPercent */, attrScanLadar},
 	}},
 	{effectID: 6428, target: targetModulesRequiringSkill, skillID: skillGunnery, friendly: true, pairs: pairsTrackDisr},
+	{effectID: 6690, target: targetShip, pairs: pairsWeb, entity: true},                                               // drone web
+	{effectID: 6692, target: targetShip, pairs: pairsPaint, entity: true},                                             // drone paint
+	{effectID: 6693, target: targetShip, pairs: pairsSensorDamp, entity: true},                                        // drone damp
+	{effectID: 6694, target: targetModulesRequiringSkill, skillID: skillGunnery, pairs: pairsTrackDisr, entity: true}, // drone track
 }
 
 func applyProjectionEwarEffect(srcMod *ItemState, def *projectionDef, distance *float64, ctx *FitContext) {
 	optimal := srcMod.GetFinal(attrRangeOptimal, 0)
 	falloff := srcMod.GetFinal(attrRangeFalloff, 0)
 	factor := CalculateProjectionRangeFactor(optimal, falloff, distance)
+	if def.entity {
+		factor = 1
+		if distance != nil && optimal < *distance {
+			factor = 0
+		}
+	}
 	if factor == 0 {
 		return
 	}
@@ -910,8 +932,11 @@ func applyProjectionEwarEffect(srcMod *ItemState, def *projectionDef, distance *
 		if raw == 0 {
 			return
 		}
-		g := fmt.Sprintf("proj:%d:%d", def.effectID, tgtAttr)
-		target.AddAffliction(tgtAttr, aff("module", srcMod.ID, types.OpPostPercent, (raw/100)*factor, &g), 0)
+		// Gruppo di penalita' "default" dell'attributo, come gli handler pyfa (stackingPenalties=True senza
+		// penaltyGroup): la proiezione si penalizza insieme ai moduli e ai buff locali sullo stesso attributo
+		// (es. pittore + bloom del MWD, Remote Sensor Booster + Sensor Optimization).
+		srcKind, srcID := srcMod.AfflictionSource("module")
+		target.AddAffliction(tgtAttr, aff(srcKind, srcID, types.OpPostPercent, (raw/100)*factor, defGroup(tgtAttr)), 0)
 	}
 
 	switch def.target {
@@ -1001,6 +1026,69 @@ func BuildRemoteRepReport(srcMod *ItemState, distance *float64, ctx *FitContext)
 		return &RemoteRepReport{Layer: def.layer, PerSecond: amount / cycleSec, EffectID: def.effectID}
 	}
 	return nil
+}
+
+// IncomingRep: una riparazione remota ricevuta (una voce di fit._shieldRr/_armorRr/_hullRr di pyfa): HP per
+// ciclo gia' scalati dalla portata, ciclo in secondi; SpoolMax/SpoolStep solo per la Mutadaptive (7166).
+type IncomingRep struct {
+	Layer     string // SHIELD | ARMOR | HULL
+	Amount    float64
+	CycleSec  float64
+	Mutadapt  bool
+	SpoolMax  float64
+	SpoolStep float64
+}
+
+const naniteRepairPasteTypeID = 28668
+
+// CollectIncomingReps: le voci di riparazione remota che la sorgente proiettata aggiunge al fit, porto degli
+// handler pyfa 6185 (scafo), 6186 (scudo), 6188 (armatura), 6651 (armatura ancillare: x3 con Nanite Repair
+// Paste), 6652 (scudo ancillare), 7166 (armatura Mutadaptive, spool). Bersaglio con disallowAssistance: nessuna.
+func CollectIncomingReps(src *ItemState, distance *float64, ctx *FitContext) []IncomingRep {
+	if ctx.Ship.GetFinal(attrDisallowAssistance, 0) > 0 {
+		return nil
+	}
+	factor := CalculateProjectionRangeFactor(src.GetFinal(attrRangeOptimal, 0), src.GetFinal(attrRangeFalloff, 0), distance)
+	cycle := src.GetFinal(attrDurationMs, 0) / 1000.0
+	var out []IncomingRep
+	if src.EffectIDs.Has(6185) {
+		out = append(out, IncomingRep{Layer: "HULL", Amount: src.GetFinal(attrHullRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6186) {
+		out = append(out, IncomingRep{Layer: "SHIELD", Amount: src.GetFinal(attrShieldRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6188) {
+		out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6651) {
+		multiplier := 1.0
+		if src.Charge != nil && src.Charge.TypeID == naniteRepairPasteTypeID {
+			multiplier = 3
+		}
+		out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0) * multiplier * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6652) {
+		out = append(out, IncomingRep{Layer: "SHIELD", Amount: src.GetFinal(attrShieldRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	// Droni da riparazione (6687 armatura, 6688 scudo, 6689 scafo): nessuna caduta di portata, niente se
+	// maxRange < distanza.
+	if src.EffectIDs.Has(6687) || src.EffectIDs.Has(6688) || src.EffectIDs.Has(6689) {
+		inRange := !(distance != nil && src.GetFinal(attrRangeOptimal, 0) < *distance)
+		if inRange && src.EffectIDs.Has(6687) {
+			out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0), CycleSec: cycle})
+		}
+		if inRange && src.EffectIDs.Has(6688) {
+			out = append(out, IncomingRep{Layer: "SHIELD", Amount: src.GetFinal(attrShieldRepAmount, 0), CycleSec: cycle})
+		}
+		if inRange && src.EffectIDs.Has(6689) {
+			out = append(out, IncomingRep{Layer: "HULL", Amount: src.GetFinal(attrHullRepAmount, 0), CycleSec: cycle})
+		}
+	}
+	if src.EffectIDs.Has(7166) {
+		out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0) * factor, CycleSec: cycle,
+			Mutadapt: true, SpoolMax: src.GetFinal(2797, 0), SpoolStep: src.GetFinal(2796, 0)})
+	}
+	return out
 }
 
 type capWarfareDef struct {
