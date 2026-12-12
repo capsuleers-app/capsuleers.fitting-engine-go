@@ -50,8 +50,8 @@ type GraphParams struct {
 // GraphRequest: un grafico = (graph, x, y) + intervallo dell'asse X + parametri.
 type GraphRequest struct {
 	Graph    string        `json:"graph"`
-	X        string        `json:"x"`
-	Y        string        `json:"y"`
+	X        string        `json:"x" jsname:"x"`
+	Y        string        `json:"y" jsname:"y"`
 	Range    [2]float64    `json:"range"`
 	Params   GraphParams   `json:"params"`
 	Target   *GraphTarget  `json:"target,omitempty"`
@@ -77,14 +77,14 @@ type GraphSeries struct {
 type GraphMarker struct {
 	Key    string  `json:"key"`
 	Series string  `json:"series"`
-	X      float64 `json:"x"`
+	X      float64 `json:"x" jsname:"x"`
 }
 
 // GraphResult: risultato di ComputeGraph.
 type GraphResult struct {
 	Graph   string        `json:"graph"`
-	X       string        `json:"x"`
-	Y       string        `json:"y"`
+	X       string        `json:"x" jsname:"x"`
+	Y       string        `json:"y" jsname:"y"`
 	Series  []GraphSeries `json:"series"`
 	Markers []GraphMarker `json:"markers"`
 	// Unsupported: sorgenti di danno attive che il grafico non porta (fighter, breacher, bombe, doomsday,

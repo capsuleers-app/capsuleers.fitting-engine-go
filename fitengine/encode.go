@@ -146,7 +146,11 @@ func encodeValue(sb *strings.Builder, rv reflect.Value) error {
 				sb.WriteByte(',')
 			}
 			first = false
-			writeJSString(sb, jsonFieldName(f.Name))
+			name := jsonFieldName(f.Name)
+			if n := f.Tag.Get("jsname"); n != "" {
+				name = n // nome che lowerCamelCase non ricava (campi di una lettera: GraphResult.X -> "x")
+			}
+			writeJSString(sb, name)
 			sb.WriteByte(':')
 			if err := encodeValue(sb, fv); err != nil {
 				return err
