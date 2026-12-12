@@ -41,8 +41,10 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
   aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
-  dopo fix/system-effects-parity; quel fix è stato verificato anche con una sweep usa e getta (36 beacon WH +
-  37 altri × 17 fit, schema + attributi toccati di nave/moduli/cariche/droni/fighter) uguale a pyfa.
+  dopo fix/system-effects-parity. Sweep usa e getta di quel fix (36 beacon WH × 17 fit + 37 altri × 8 fit,
+  925 casi): 727 uguali a pyfa; il resto è indipendente dai beacon (già senza beacon: DPS bomba Manticore,
+  fighter Thanatos, cap del Vexor con neut/nos/smartbomb) più il cap del Punisher sotto Pulsar C4
+  (cicli arrotondati da noi, troncati con int() in pyfa) e 29193/30391, che pyfa non sa proiettare.
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.

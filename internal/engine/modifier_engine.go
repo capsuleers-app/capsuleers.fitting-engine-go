@@ -1764,6 +1764,21 @@ var systemEffectRows = []systemEffectRow{
 	{13098, sysRecvModules, sysFilterGroup, []int{5140}, 6543, 6548, types.OpModAdd, ""}, // rigCryostormOverloadBonus increase systemCryostormOverloadBonus [Rig Synchronizer]
 }
 
+// SystemEffectNoPyfaHandler: effetti presenti sui beacon dell'SDE per cui pyfa non ha un handler in
+// effects.py (nessun effetto in pyfa, quindi nessuno qui): 3698 dungeonMaxTargetingRangeShip,
+// 3794 dungeonMaxVelocityModifier, 3795 dungeonMiningLaserDurationBonus, 3796 dungeonTurretTrackingBonus.
+var SystemEffectNoPyfaHandler = []int{3698, 3794, 3795, 3796}
+
+// SystemEffectHasRow: l'effetto ha almeno una riga in systemEffectRows (test di copertura dei beacon).
+func SystemEffectHasRow(effectID int) bool {
+	for i := range systemEffectRows {
+		if systemEffectRows[i].effectID == effectID {
+			return true
+		}
+	}
+	return false
+}
+
 func sysEffMatches(row *systemEffectRow, item *ItemState) bool {
 	switch row.filter {
 	case sysFilterSkill:
@@ -1825,31 +1840,36 @@ func ApplyLegacySystemEffect(ctx *FitContext, beaconTypeID *int) {
 				group = &g
 			}
 			a := aff("module", sourceID, row.operation, value, group)
+			// Bersaglio senza l'attributo: pyfa parte dal defaultValue SDE (__calculateValue), non da 0.
+			base := 0.0
+			if at, ok := ctx.Dataset.Attributes.Get(row.targetAttr); ok {
+				base = at.DefaultValue
+			}
 			switch row.receiver {
 			case sysRecvShip:
-				ctx.Ship.AddAffliction(row.targetAttr, a, 0)
+				ctx.Ship.AddAffliction(row.targetAttr, a, base)
 			case sysRecvModules:
 				for _, m := range ctx.Modules {
 					if sysEffMatches(row, m) {
-						m.AddAffliction(row.targetAttr, a, 0)
+						m.AddAffliction(row.targetAttr, a, base)
 					}
 				}
 			case sysRecvCharges:
 				for _, m := range ctx.Modules {
 					if m.Charge != nil && sysEffMatches(row, m.Charge) {
-						m.Charge.AddAffliction(row.targetAttr, a, 0)
+						m.Charge.AddAffliction(row.targetAttr, a, base)
 					}
 				}
 			case sysRecvDrones:
 				for _, d := range ctx.Drones {
 					if sysEffMatches(row, d) {
-						d.AddAffliction(row.targetAttr, a, 0)
+						d.AddAffliction(row.targetAttr, a, base)
 					}
 				}
 			case sysRecvFighters:
 				for _, f := range ctx.Fighters {
 					if sysEffMatches(row, f) {
-						f.AddAffliction(row.targetAttr, a, 0)
+						f.AddAffliction(row.targetAttr, a, base)
 					}
 				}
 			}
