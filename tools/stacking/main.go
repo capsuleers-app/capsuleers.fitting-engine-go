@@ -344,7 +344,54 @@ type effectUses struct {
 	attrs []*attrUses
 }
 
-func classify(src string) (perEffect []*effectUses, calls, penalisedCalls int) {
+// helper is the body of a module-level pyfa function effects.py imports.
+type helper struct {
+	name, body string
+	call       *regexp.Regexp
+}
+
+var importRe = regexp.MustCompile(`(?m)^from (eos(?:\.\w+)+) import (.+)$`)
+
+// importedHelpers: bodies of the module-level pyfa helpers effects.py imports (`from eos.X import f, g`),
+// in import order. Since 42df937 the two reactive hardeners are one line each,
+// `applyReactiveHardener(fit, module, 'armor' | 'shield')`, and the penalised
+// `fit.ship.multiplyItemAttr(..., penaltyGroup='preMul')` lives in eos/utils/reactiveHardener.py:
+// reading effects.py alone dropped Effect4928 from the registry and never saw Effect13096. A handler
+// that calls a helper is analysed with the helper's body appended (one level, as pyfa writes them).
+// Port of importedHelpers in eve-fit-engine's scripts/build-stacking-registry.mjs.
+func importedHelpers(src string) ([]helper, error) {
+	var out []helper
+	for _, m := range importRe.FindAllStringSubmatch(src, -1) {
+		file := filepath.Join(append([]string{pyfaDir()}, strings.Split(m[1], ".")...)...) + ".py"
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		mod := string(raw)
+		for _, name := range strings.Split(m[2], ",") {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			def := regexp.MustCompile(`(?m)^def ` + regexp.QuoteMeta(name) + `\(`).FindStringIndex(mod)
+			if def == nil {
+				continue
+			}
+			rest := mod[def[0]:]
+			body := rest
+			if end := regexp.MustCompile(`\n\S`).FindStringIndex(rest[1:]); end != nil {
+				body = rest[:end[0]+1]
+			}
+			out = append(out, helper{name, body, regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\(`)})
+		}
+	}
+	return out, nil
+}
+
+func classify(src string, helpers []helper) (perEffect []*effectUses, calls, penalisedCalls int) {
 	idx := map[int]*effectUses{}
 	ms := classRe.FindAllStringSubmatchIndex(src, -1)
 	for k, m := range ms {
@@ -354,6 +401,11 @@ func classify(src string) (perEffect []*effectUses, calls, penalisedCalls int) {
 			end = ms[k+1][0]
 		}
 		body := src[m[1]:end]
+		for _, h := range helpers {
+			if h.call.MatchString(body) {
+				body += "\n" + h.body
+			}
+		}
 		exempt := exemptContexts(body)
 		for _, c := range callRe.FindAllStringSubmatchIndex(body, -1) {
 			receiver, fn := body[c[2]:c[3]], body[c[4]:c[5]]
@@ -586,7 +638,11 @@ func analyse() (model, error) {
 	if err != nil {
 		return model{}, err
 	}
-	perEffect, calls, penalisedCalls := classify(string(src))
+	helpers, err := importedHelpers(string(src))
+	if err != nil {
+		return model{}, err
+	}
+	perEffect, calls, penalisedCalls := classify(string(src), helpers)
 	reg, ambiguous, unresolved := toRegistry(perEffect, attrIDs)
 	// Cross-check every key against the SDE: a penalty pinned to an attribute the effect doesn't modify
 	// means pyfa's handler and the SDE effect have drifted apart. Reported, never silent.

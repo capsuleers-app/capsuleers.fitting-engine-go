@@ -127,7 +127,9 @@ so in the report. Mechanism: [`test/diff/README.md`](test/diff/README.md).
   `jsmath.LocaleCompare`; `Math.exp/log/pow` → `math`.
 - **Never `range` over a Go map** in the engine packages (use `omap`), and **always `float64(a*b) + c`**
   where a product enters a sum (no FMA): `go run ./tools/lint` enforces both.
-- Never edit `internal/gen/*` or `generated/stacking-penalised.json` by hand (`tools/stacking`).
+- Never edit `internal/gen/*` or `generated/stacking-penalised.json` by hand (`tools/stacking`). The
+  generator reads pyfa handlers in `eos/effects.py` plus, one level deep, the helpers that file imports
+  (`applyReactiveHardener` for the two reactive hardeners since pyfa 42df937).
 
 ## 7. Moving the pyfa pin
 

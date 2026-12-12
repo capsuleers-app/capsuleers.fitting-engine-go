@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/gen"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/jsmath"
@@ -1799,7 +1800,15 @@ func ApplyLegacyDisintegratorSpool(ctx *FitContext, spoolPercent float64) {
 	}
 }
 
-// ApplyLegacyRAH: Reactive Armor Hardener (effetto 4928): simula il ciclo di adattamento contro il
+// pyRound3 = `round(x, 3)` di Python: valore binario esatto arrotondato a 3 decimali, pari in caso di
+// parità esatta. strconv 'f' arrotonda allo stesso modo (pyRound3 nel TS lo ricostruisce da toFixed).
+func pyRound3(x float64) float64 {
+	v, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', 3, 64), 64)
+	return v
+}
+
+// ApplyLegacyRAH: hardener reattivi, Reactive Armor Hardener (effetto 4928) e Reactive Shield Hardener
+// (effetto 13096, stesso algoritmo sulle risonanze shield): simula il ciclo di adattamento contro il
 // profilo di danno e applica la media delle resistenze del ciclo come PreMul alla nave.
 func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 	if damageProfile == nil {
@@ -1812,24 +1821,32 @@ func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 		if !activeOrOverload(mod) {
 			continue
 		}
-		if !mod.EffectIDs.Has(rahEffectId) {
+		layer := -1
+		for i := range reactiveHardenerLayers {
+			if mod.EffectIDs.Has(reactiveHardenerLayers[i].effectID) {
+				layer = i
+				break
+			}
+		}
+		if layer < 0 {
 			continue
 		}
+		res := reactiveHardenerLayers[layer].resonances
 		ship := ctx.Ship
 
 		// Danno ricevuto per tipo con le resistenze correnti della nave (senza la RAH).
 		baseDamageTaken := [4]float64{
-			damageProfile.Em * ship.GetFinal(attrArmorEmRes, 1),
-			damageProfile.Thermal * ship.GetFinal(attrArmorThermRes, 1),
-			damageProfile.Kinetic * ship.GetFinal(attrArmorKinRes, 1),
-			damageProfile.Explosive * ship.GetFinal(attrArmorExpRes, 1),
+			damageProfile.Em * ship.GetFinal(res[0], 1),
+			damageProfile.Thermal * ship.GetFinal(res[1], 1),
+			damageProfile.Kinetic * ship.GetFinal(res[2], 1),
+			damageProfile.Explosive * ship.GetFinal(res[3], 1),
 		}
 		resistanceShift := orElse(mod.GetFinal(attrRahResistanceShift, 0), 6) / 100
 		rahResistance := [4]float64{
-			getBaseOr(mod, attrArmorEmRes, 1),
-			getBaseOr(mod, attrArmorThermRes, 1),
-			getBaseOr(mod, attrArmorKinRes, 1),
-			getBaseOr(mod, attrArmorExpRes, 1),
+			getBaseOr(mod, res[0], 1),
+			getBaseOr(mod, res[1], 1),
+			getBaseOr(mod, res[2], 1),
+			getBaseOr(mod, res[3], 1),
 		}
 
 		var cycles [][4]float64
@@ -1907,15 +1924,18 @@ func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 			avg[2] += c[2]
 			avg[3] += c[3]
 		}
+		// pyfa arrotonda il profilo medio a 3 decimali (`round(x, 3)`) prima di applicarlo; un profilo
+		// che cicla senza fermarsi (Reactive Shield Hardener con hardener EM + Multispectrum) altrimenti
+		// leggeva ~0,02 pp di resistenza shield diversa dall'oracolo.
 		for i := 0; i < 4; i++ {
-			avg[i] = avg[i] / float64(len(loopCycles))
+			avg[i] = pyRound3(avg[i] / float64(len(loopCycles)))
 		}
 
 		targets := [4][2]float64{
-			{avg[0], attrArmorEmRes},
-			{avg[1], attrArmorThermRes},
-			{avg[2], attrArmorKinRes},
-			{avg[3], attrArmorExpRes},
+			{avg[0], float64(res[0])},
+			{avg[1], float64(res[1])},
+			{avg[2], float64(res[2])},
+			{avg[3], float64(res[3])},
 		}
 		for _, p := range targets {
 			factor, tgtAttr := p[0], int(p[1])

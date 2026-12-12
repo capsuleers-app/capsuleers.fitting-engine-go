@@ -343,7 +343,17 @@ const attrDmgMultBonusPerCycle = 2733
 
 const attrDmgMultBonusMax = 2734
 
-const rahEffectId = 4928
+// reactiveHardenerLayers: effetto reattivo -> le quattro risonanze della nave che adatta, in ordine
+// EM/Termico/Cinetico/Esplosivo (l'ordine del ciclo di pyfa, eos/utils/reactiveHardener.py
+// applyReactiveHardener, condiviso da Effect4928 e Effect13096). Gli ID shield non seguono quell'ordine:
+// 271 EM, 274 Th, 273 Kin, 272 Exp.
+var reactiveHardenerLayers = []struct {
+	effectID   int
+	resonances [4]int
+}{
+	{4928, [4]int{attrArmorEmRes, attrArmorThermRes, attrArmorKinRes, attrArmorExpRes}},
+	{13096, [4]int{attrShieldEmRes, attrShieldThermRes, attrShieldKinRes, attrShieldExpRes}},
+}
 
 var subsystemSlotBonusMap = [][2]int{{1368, 102}, {1369, 101}, {1374, 14}, {1375, 13}, {1376, 12}}
 
@@ -524,7 +534,6 @@ func ModifierEngineTables() []ModTable {
 		{Name: "DISINTEGRATOR_EFFECT_ID", Kind: "const", Const: disintegratorEffectId},
 		{Name: "ATTR_DMG_MULT_BONUS_PER_CYCLE", Kind: "const", Const: attrDmgMultBonusPerCycle},
 		{Name: "ATTR_DMG_MULT_BONUS_MAX", Kind: "const", Const: attrDmgMultBonusMax},
-		{Name: "RAH_EFFECT_ID", Kind: "const", Const: rahEffectId},
 		{Name: "SUBSYSTEM_SLOT_BONUS_MAP", Kind: "pairs", Pairs: subsystemSlotBonusMap},
 		{Name: "LEGACY_HANDLED_HARDCODED_EFFECTS", Kind: "set", Ints: legacyHandledHardcodedEffectsEntries},
 		{Name: "SEC_STATUS_SCALED_EFFECT_IDS", Kind: "set", Ints: SecStatusScaledEffectIdsEntries},
