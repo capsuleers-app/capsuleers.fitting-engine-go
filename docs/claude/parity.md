@@ -37,10 +37,12 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
 - `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
-  `Summary ext: N passed, 0 failed.` (oggi 396, 9 scenari + 3 pending).
+  `Summary ext: N passed, 0 failed.` (oggi 528, 12 scenari + 3 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
-  aggiunge. Al 12/12 restano fuori 3 effetti di sistema divergenti (piano SITE-230, esito PR-0).
+  aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
+  dopo fix/system-effects-parity; quel fix è stato verificato anche con una sweep usa e getta (36 beacon WH +
+  37 altri × 17 fit, schema + attributi toccati di nave/moduli/cariche/droni/fighter) uguale a pyfa.
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.

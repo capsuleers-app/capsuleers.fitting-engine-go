@@ -273,38 +273,6 @@ var legacyDoomsdayEffectIds = newIntSet(legacyDoomsdayEffectIdsEntries)
 var commandBurstEffectIdsEntries = []int{6732, 6733, 6734, 6735, 6736}
 var commandBurstEffectIds = newIntSet(commandBurstEffectIdsEntries)
 
-const smartBombGroupId = 72
-
-var smallTurretSkillIdsEntries = []int{3300, 3303, 3315}
-var smallTurretSkillIds = newIntSet(smallTurretSkillIdsEntries)
-
-var smallMissileSkillIdsEntries = []int{3319, 3321}
-var smallMissileSkillIds = newIntSet(smallMissileSkillIdsEntries)
-
-var shieldBoosterEffectIdsEntries = []int{4, 4936}
-var shieldBoosterEffectIds = newIntSet(shieldBoosterEffectIdsEntries)
-
-var armorRepairerEffectIdsEntries = []int{27, 5275}
-var armorRepairerEffectIds = newIntSet(armorRepairerEffectIdsEntries)
-
-var remoteShieldXferEffectIdsEntries = []int{18, 6186, 6652}
-var remoteShieldXferEffectIds = newIntSet(remoteShieldXferEffectIdsEntries)
-
-var remoteArmorRepEffectIdsEntries = []int{592, 6188, 6651}
-var remoteArmorRepEffectIds = newIntSet(remoteArmorRepEffectIdsEntries)
-
-var energyNeutralizerEffectIdsEntries = []int{28, 6187, 6477, 6691}
-var energyNeutralizerEffectIds = newIntSet(energyNeutralizerEffectIdsEntries)
-
-var energyNosferatuEffectIdsEntries = []int{1, 6197}
-var energyNosferatuEffectIds = newIntSet(energyNosferatuEffectIdsEntries)
-
-var stasisWebEffectIdsEntries = []int{14, 6426, 6476, 6682}
-var stasisWebEffectIds = newIntSet(stasisWebEffectIdsEntries)
-
-var targetPainterEffectIdsEntries = []int{1019, 6425, 6478, 6683}
-var targetPainterEffectIds = newIntSet(targetPainterEffectIdsEntries)
-
 const fighterAbEffectId = 6440
 
 const fighterMwdEffectId = 6441
@@ -504,17 +472,6 @@ func ModifierEngineTables() []ModTable {
 		{Name: "ATTR_MUTADAPTIVE_BONUS_PER_CYCLE", Kind: "const", Const: attrMutadaptiveBonusPerCycle},
 		{Name: "LEGACY_DOOMSDAY_EFFECT_IDS", Kind: "set", Ints: legacyDoomsdayEffectIdsEntries},
 		{Name: "COMMAND_BURST_EFFECT_IDS", Kind: "set", Ints: commandBurstEffectIdsEntries},
-		{Name: "SMART_BOMB_GROUP_ID", Kind: "const", Const: smartBombGroupId},
-		{Name: "SMALL_TURRET_SKILL_IDS", Kind: "set", Ints: smallTurretSkillIdsEntries},
-		{Name: "SMALL_MISSILE_SKILL_IDS", Kind: "set", Ints: smallMissileSkillIdsEntries},
-		{Name: "SHIELD_BOOSTER_EFFECT_IDS", Kind: "set", Ints: shieldBoosterEffectIdsEntries},
-		{Name: "ARMOR_REPAIRER_EFFECT_IDS", Kind: "set", Ints: armorRepairerEffectIdsEntries},
-		{Name: "REMOTE_SHIELD_XFER_EFFECT_IDS", Kind: "set", Ints: remoteShieldXferEffectIdsEntries},
-		{Name: "REMOTE_ARMOR_REP_EFFECT_IDS", Kind: "set", Ints: remoteArmorRepEffectIdsEntries},
-		{Name: "ENERGY_NEUTRALIZER_EFFECT_IDS", Kind: "set", Ints: energyNeutralizerEffectIdsEntries},
-		{Name: "ENERGY_NOSFERATU_EFFECT_IDS", Kind: "set", Ints: energyNosferatuEffectIdsEntries},
-		{Name: "STASIS_WEB_EFFECT_IDS", Kind: "set", Ints: stasisWebEffectIdsEntries},
-		{Name: "TARGET_PAINTER_EFFECT_IDS", Kind: "set", Ints: targetPainterEffectIdsEntries},
 		{Name: "FIGHTER_AB_EFFECT_ID", Kind: "const", Const: fighterAbEffectId},
 		{Name: "FIGHTER_MWD_EFFECT_ID", Kind: "const", Const: fighterMwdEffectId},
 		{Name: "FIGHTER_EVASIVE_EFFECT_ID", Kind: "const", Const: fighterEvasiveEffectId},

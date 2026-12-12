@@ -224,6 +224,10 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 		SkillProfile: opts.SkillProfile, Dataset: dataset, DisintegratorSpoolPercent: disintegratorSpool,
 	})
 
+	// 0. Effetti di sistema (beacon): in pyfa runTime 'early', prima degli effetti 'normal' di skill, nave e
+	// moduli che leggono gli attributi che modificano (es. overload* del Red Giant letti dal surriscaldamento).
+	ApplyLegacySystemEffect(ctx, opts.SystemEffectTypeID)
+
 	// 1. Skill, nave e subsystem.
 	ApplySkills(ctx, dataset)
 	ApplySourceItem(ship, ctx, dataset, PassAll)
@@ -298,7 +302,6 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	ApplyLegacyMutadaptiveSpool(ctx, spool)
 	ApplyLegacyDisintegratorSpool(ctx, disintegratorSpool)
 	ApplyLegacyFighterAbilities(ctx)
-	ApplyLegacySystemEffect(ctx, opts.SystemEffectTypeID)
 	ApplyLegacyRAH(ctx, opts.DamageProfile)
 
 	// 6. Sorgenti proiettate sul fit.

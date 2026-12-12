@@ -13,7 +13,8 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   JSON del TS campo per campo (tag `encode:"null"` = campo nil emesso come null).
 
 ## Architettura (`internal/`)
-- `engine/engine.go` (`computeFit`): skill → nave → subsystem → impianti/booster (peer, poi outgoing) →
+- `engine/engine.go` (`computeFit`): effetti di sistema (beacon, runTime 'early' di pyfa: prima di chi legge gli
+  attributi che toccano, es. overload* del Red Giant) → skill → nave → subsystem → impianti/booster (peer, poi outgoing) →
   pass `earliest` dei moduli → cariche (PRIMA del loro modulo: script/cristalli) → moduli → droni →
   fighter → mode → gestori legacy → derive. Le letture sono EAGER (quelle di pyfa lazy): una sorgente va
   applicata dopo tutto ciò che modifica gli attributi che inoltra (impianti 'Xyston' prima dei rig;
@@ -21,7 +22,10 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   mod (Rapid Deployment entra nella velocita'), una voce per warfareBuffID come `addCommandBonus`.
   Overload: SOLO gli effetti dogma di categoria 5 (`AppliesAtState`), nessun gestore legacy (lo
   raddoppiava: MWD surriscaldato +50% +50%). Fixture e harness non surriscaldano: coperto da `overload_test.go`.
-- `engine/modifier_engine.go`: dispatcher `modifierInfo` + ~85 gestori `applyLegacy*` + tabelle
+- `engine/modifier_engine.go`: dispatcher `modifierInfo` + ~85 gestori `applyLegacy*` + tabelle. Beacon:
+  `systemEffectRows` = porto per effectID degli handler pyfa (ricevente, filtro requiresSkill/gruppo/attributo,
+  op, penaltyGroup; test di coerenza col registro generato). AB/MWD sulla velocità: gruppo `postMul:37` come
+  pyfa 6730/6731 (si penalizza col ×2 del Black Hole).
   (`modifier_engine_tables.go`, `num_tables.go`): scaling skill per bonus di scafo, bonus di ruolo FLAT,
   effetti scalati dalla sec status, gruppi di stacking. Target delle skill del proprietario: droni,
   fighter, cariche, MAI i moduli nave (fantasma +50% DPS sui moduli combo, come `Effect6556` di pyfa).
