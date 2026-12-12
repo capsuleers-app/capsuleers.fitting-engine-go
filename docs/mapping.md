@@ -21,6 +21,7 @@ Where a change in one repo goes in the other (CONTRIBUTING.md §1). One Go file 
 | `src/stackingGroups.ts` (hand-written) | `internal/engine/stacking_groups.go` (hand-written) |
 | `src/stackingPenalised.ts` (GENERATED) | `internal/gen/stacking_penalised_gen.go` (GENERATED); shared model `generated/stacking-penalised.json` |
 | `src/derived/{offense,ehp,tank,capacitor,structure,application}.ts` | `internal/derived/{offense,ehp,tank,capacitor,structure,application}.go` |
+| `src/derived/remoteReps.ts` | `internal/derived/remote_reps.go` |
 | `src/effects/{weapon,ewar}.ts` | `internal/effects/{weapon,ewar}.go` |
 | `src/fitChecks.ts` | `fitengine/checks/fit_checks.go` (+ `internal/engine/fit_checks.go` for what the engine itself needs) |
 | `src/skillCheck.ts` | `fitengine/checks/skill_check.go` |

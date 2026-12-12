@@ -121,3 +121,13 @@ type ProjectedEffectReport struct {
 	PerSecond *float64
 	Summary   string
 }
+
+// RemoteRepRates: riparazione remota in uscita al secondo (HP/s; capacitore in GJ/s), RRTypes di pyfa.
+type RemoteRepRates struct{ Shield, Armor, Hull, Capacitor float64 }
+
+// OutgoingRemoteReps: Fit.getRemoteReps di pyfa (moduli + droni) allo spool corrente, piu' l'armatura a
+// spool 0 e 1 (Mutadaptive), come il tooltip della vista "Remote Reps".
+type OutgoingRemoteReps struct {
+	Shield, Armor, Hull, Capacitor float64
+	ArmorPreSpool, ArmorFullSpool  float64
+}

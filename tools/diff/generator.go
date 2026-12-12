@@ -245,8 +245,10 @@ type fitSpec struct {
 	// commandFits, projectedFits, factorReload) only to the oracle, verbatim; extraTypes (nested fits,
 	// beacon) join the attribute-drift check.
 	SystemEffectTypeID *int
-	oracleExtra        map[string]json.RawMessage
-	extraTypes         []int
+	// SpoolPercent: spool dei riparatori remoti (0..1), a entrambi gli engine; nil = default (1).
+	SpoolPercent *float64
+	oracleExtra  map[string]json.RawMessage
+	extraTypes   []int
 }
 
 func weaponList(p *pool, kind string) []*types.SdeType {

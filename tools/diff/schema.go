@@ -127,7 +127,40 @@ func oursToSchema(c *fitengine.ComputedFit) *flat {
 	} else {
 		f.set("targeting.droneControlRange", nil)
 	}
+	remoteRepsToSchema(f, c)
 	return f
+}
+
+// remoteRepsToSchema: outgoing remote reps (pyfa Fit.getRemoteReps at the scenario's spool, 0 and 1) and,
+// summed per type, the per-item values (modules[id].remoteReps, drones[id].remoteReps).
+func remoteRepsToSchema(f *flat, c *fitengine.ComputedFit) {
+	rr := c.Derived.RemoteReps
+	f.set("remoteReps.shield", rr.Shield)
+	f.set("remoteReps.armor", rr.Armor)
+	f.set("remoteReps.hull", rr.Hull)
+	f.set("remoteReps.capacitor", rr.Capacitor)
+	f.set("remoteReps.armorPreSpool", rr.ArmorPreSpool)
+	f.set("remoteReps.armorFullSpool", rr.ArmorFullSpool)
+	add := func(prefix string, typeID int, r *types.RemoteRepRates) {
+		for _, kv := range []struct {
+			k string
+			v float64
+		}{{"shield", r.Shield}, {"armor", r.Armor}, {"hull", r.Hull}, {"capacitor", r.Capacitor}} {
+			k := prefix + itoa(typeID) + "." + kv.k
+			prev, _ := f.vals[k].(float64)
+			f.set(k, prev+kv.v)
+		}
+	}
+	for i := 0; i < c.Modules.Len(); i++ {
+		if _, m := c.Modules.At(i); m.RemoteReps != nil {
+			add("remoteReps.moduleByType.", m.TypeID, m.RemoteReps)
+		}
+	}
+	for i := 0; i < c.Drones.Len(); i++ {
+		if _, d := c.Drones.At(i); d.RemoteReps != nil {
+			add("remoteReps.droneByType.", d.TypeID, d.RemoteReps)
+		}
+	}
 }
 
 // flattenAny flattens the oracle's nested stats; keys follow `order`'s key order first (so a diff lists

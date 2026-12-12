@@ -226,6 +226,7 @@ type oracleSpec struct {
 	CommandLinks       json.RawMessage `json:"commandLinks,omitempty"`
 	CommandFits        json.RawMessage `json:"commandFits,omitempty"`
 	ProjectedFits      json.RawMessage `json:"projectedFits,omitempty"`
+	SpoolPercent       *float64        `json:"spoolPercent,omitempty"`
 }
 
 func toOracleSpec(spec fitSpec, id string) oracleSpec {
@@ -258,6 +259,7 @@ func toOracleSpec(spec fitSpec, id string) oracleSpec {
 	o.CommandLinks = spec.oracleExtra["commandLinks"]
 	o.CommandFits = spec.oracleExtra["commandFits"]
 	o.ProjectedFits = spec.oracleExtra["projectedFits"]
+	o.SpoolPercent = spec.SpoolPercent
 	return o
 }
 

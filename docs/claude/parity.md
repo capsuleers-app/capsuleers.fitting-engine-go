@@ -37,7 +37,7 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
 - `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
-  `Summary ext: N passed, 0 failed.` (oggi 794, 17 scenari + 3 pending).
+  `Summary ext: N passed, 0 failed.` (oggi 1269, 23 scenari + 3 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
   aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
@@ -50,6 +50,13 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
 - Schema: `offense.droneDps` = droni + fighter (come `getDroneDps` di pyfa); per item, sommati per tipo,
   `offense.droneDpsByType.<typeID>`, `offense.fighterAbilityDps.<typeID>.<effectID>` e
   `offense.fighterAbilityEnabled.<typeID>.<effectID>` (= `drones[id].dps`, `fighters[id].abilities`).
+- RR in uscita (PR-1, scenari `rr-*`): `remoteReps.{shield,armor,hull,capacitor,armorPreSpool,armorFullSpool}`
+  (Fit.getRemoteReps allo spool dello scenario, chiave opzionale `spoolPercent` passata a oracolo ed engine,
+  default 1, e a 0/1) e per tipo `remoteReps.moduleByType.<typeID>.<strato>` / `droneByType` (= `modules[id]
+  .remoteReps`, `drones[id].remoteReps`). Chiavi emesse dall'oracolo per ogni fit: confrontate anche in
+  `-source=all` (workbench ha logi e droni da riparazione). Trovato lì: i modificatori Location* della nave
+  arrivavano ai droni che richiedono la stessa skill (bonus di scafo RR su droni logistici), pyfa li applica
+  solo a `fit.modules` salvo 7 effetti (`locationTargets` in `fit_context.go`).
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.

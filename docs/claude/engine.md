@@ -39,6 +39,11 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   per modulo anche con più effetti di scarica: Dual Afocal Light Laser I, 6633; niente stagger per chi ha
   l'effetto `turretFitted` 42, armi e anche laser minerari, come `mod.hardpoint == TURRET` di pyfa),
   structure, application.
+- `derived/remote_reps.go`: RR in uscita (pyfa Module/Drone/Fit.getRemoteReps): gruppi di pyfa, ciclo
+  `rawCycleTime` + `moduleReactivationDelay` (factorReload spento), spool a gradini `SpoolupScale` (attr
+  2797/2796, non il gestore legacy `ApplyLegacyMutadaptiveSpool`, che legge 2767 ed e' inerte), attributo
+  assente = default SDE (`attrOr`). Modificatori Location* sulla nave: droni/fighter solo per gli effetti che
+  pyfa estende a loro (`locationTargets`), come `fit.modules.filtered*`.
 - `engine/constants.go` (`LegacyEffectIDs`, `OutOfScopeEffectIDs`, attributi, categorie), `fit_context.go`,
   `item_state.go`, `modified_attribute.go`, `stacking.go`; `effects/` (weapon, ewar).
 - `jsmath` (semantica JS dove Go differisce), `omap` (Map/Set con ordine di inserimento), `types`.

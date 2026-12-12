@@ -38,6 +38,8 @@ type ModuleComputed struct {
 	Attributes     *omap.Map[int, ComputedAttribute]
 	EffectiveCpu   float64
 	EffectivePower float64
+	// RemoteReps: riparazione remota in uscita al secondo (nil se il modulo non e' un riparatore remoto).
+	RemoteReps *types.RemoteRepRates `encode:"null"`
 }
 
 type DroneComputed struct {
@@ -45,6 +47,8 @@ type DroneComputed struct {
 	TypeID     int
 	Attributes *omap.Map[int, ComputedAttribute]
 	Dps        float64
+	// RemoteReps: riparazione remota dello stack al secondo (nil se il drone non ripara).
+	RemoteReps *types.RemoteRepRates `encode:"null"`
 }
 
 type FighterAbility struct {
@@ -79,6 +83,7 @@ type DerivedStats struct {
 	Projected       []types.ProjectedEffectReport
 	Structure       *types.StructureMeta `encode:"null"`
 	ModuleSnapshots *omap.Map[string, ModuleAttrSnapshot]
+	RemoteReps      types.OutgoingRemoteReps
 }
 
 type ComputedFit struct {
@@ -99,6 +104,10 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 		return nil, err
 	}
 
+	spool := 1.0
+	if opts.SpoolPercent != nil {
+		spool = *opts.SpoolPercent
+	}
 	modules := omap.New[string, ModuleComputed]()
 	for _, m := range st.Modules {
 		slot, ok := m.SlotType()
@@ -108,11 +117,13 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 		modules.Set(m.ID, ModuleComputed{
 			FitModuleID: m.ID, TypeID: m.TypeID, SlotType: slot, State: m.State, Attributes: engine.SnapshotMap(m),
 			EffectiveCpu: m.GetFinal(engine.AttrCpuUsed, 0), EffectivePower: m.GetFinal(engine.AttrPowerUsed, 0),
+			RemoteReps: derived.ModuleRemoteReps(m, dataset, spool),
 		})
 	}
 	drones := omap.New[string, DroneComputed]()
 	for _, d := range st.Drones {
-		drones.Set(d.ID, DroneComputed{FitDroneID: d.ID, TypeID: d.TypeID, Attributes: engine.SnapshotMap(d), Dps: 0})
+		drones.Set(d.ID, DroneComputed{FitDroneID: d.ID, TypeID: d.TypeID, Attributes: engine.SnapshotMap(d), Dps: 0,
+			RemoteReps: derived.DroneRemoteReps(d, dataset, droneCountActive(fit, d.ID))})
 	}
 	fighters := omap.New[string, FighterComputed]()
 	for _, f := range st.Fighters {
@@ -121,6 +132,7 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	// Stesso ordine del TS: snapshot (nave, moduli, droni, fighter), poi le statistiche derivate.
 	ship := engine.SnapshotMap(st.Ship)
 	derivedStats := deriveStats(st.Ctx, dataset, opts.DamageProfile, fit, st.ProjectionReports)
+	derivedStats.RemoteReps = derived.RemoteRepsTotals(st.Ctx, fit, spool)
 	// DPS per stack di droni = la sua riga DRONE del breakdown (pyfa Drone.getDps, droni attivi).
 	for _, b := range derivedStats.Offense.Breakdown {
 		if dr := drones.Ptr(b.SourceID); b.Kind == "DRONE" && dr != nil && dr.TypeID == b.TypeID {
@@ -147,6 +159,16 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	return &ComputedFit{
 		Fit: fit, Ship: ship, Modules: modules, Drones: drones, Fighters: fighters, Derived: derivedStats,
 	}, nil
+}
+
+// droneCountActive: droni attivi dello stack del fit (0 se lo stack non c'e').
+func droneCountActive(fit *types.Fit, id string) float64 {
+	for i := range fit.Drones {
+		if fit.Drones[i].ID == id {
+			return fit.Drones[i].CountActive
+		}
+	}
+	return 0
 }
 
 // buildProjectionReport e' buildProjectionReport di engine.ts (nessun attributo viene modificato).

@@ -60,7 +60,9 @@ type scenario struct {
 	Pending string `json:"pending"`
 	scenarioFit
 	SystemEffectTypeID *int `json:"systemEffectTypeID"`
-	CommandFits        []struct {
+	// SpoolPercent: spool dei riparatori remoti (Mutadaptive), a entrambi gli engine.
+	SpoolPercent *float64 `json:"spoolPercent"`
+	CommandFits  []struct {
 		Fit scenarioFit `json:"fit"`
 	} `json:"commandFits"`
 	ProjectedFits []struct {
@@ -95,6 +97,7 @@ func (f scenarioFit) toSpec(fitType string) fitSpec {
 func (sc scenario) spec() fitSpec {
 	s := sc.toSpec(sc.ID)
 	s.SystemEffectTypeID = sc.SystemEffectTypeID
+	s.SpoolPercent = sc.SpoolPercent
 	s.oracleExtra = map[string]json.RawMessage{}
 	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits"} {
 		if v, ok := sc.raw[k]; ok {
@@ -156,7 +159,7 @@ func uniformProfile() *types.DamageProfile {
 // the options the spec carries.
 func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *types.DamageProfile, spec fitSpec) (*flat, error) {
 	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
-		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID})
+		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent})
 	if err != nil {
 		return nil, err
 	}

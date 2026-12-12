@@ -189,7 +189,7 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 			return nil
 		}
 		var out []*ItemState
-		for _, it := range c.itemsInLocation(root) {
+		for _, it := range c.locationTargets(root, effectID) {
 			if it.GroupID == *modifier.GroupID {
 				out = append(out, it)
 			}
@@ -203,7 +203,7 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		if effectID != nil {
 			if has, ok := pyfaGroupFilteredEffects(*effectID); ok {
 				var out []*ItemState
-				for _, it := range c.itemsInLocation(root) {
+				for _, it := range c.locationTargets(root, effectID) {
 					if has(it.GroupID) {
 						out = append(out, it)
 					}
@@ -216,7 +216,7 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		}
 		sid := *modifier.SkillTypeID
 		var out []*ItemState
-		for _, it := range c.itemsInLocation(root) {
+		for _, it := range c.locationTargets(root, effectID) {
 			if ItemRequiresSkill(it, sid) {
 				out = append(out, it)
 			}
@@ -250,6 +250,39 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		return nil
 	}
 	return nil
+}
+
+// shipLocationReachesDrones / shipLocationReachesFighters: gli effetti i cui handler pyfa estendono un
+// modificatore Location* sulla nave ai droni (fit.drones) o ai fighter (fit.fighters). Tutti gli altri
+// (1444 effetti al pin 42df937) passano solo da fit.modules: un bonus di scafo "riparatori remoti" o
+// "laser minerari" filtrato per skill non tocca i droni che richiedono la stessa skill.
+func shipLocationReachesDrones(effectID int) bool {
+	return effectID == 4575 || effectID == 6581 || effectID == 8114 || effectID == 8119
+}
+
+func shipLocationReachesFighters(effectID int) bool {
+	return effectID == 6567 || effectID == 8114 || effectID == 12597
+}
+
+// locationTargets: itemsInLocation per i modificatori Location*; sulla nave, droni e fighter solo per
+// gli effetti che pyfa estende a loro (effectID nil = nessuno).
+func (c *FitContext) locationTargets(root *ItemState, effectID *int) []*ItemState {
+	items := c.itemsInLocation(root)
+	if root != c.Ship {
+		return items
+	}
+	drones, fighters := false, false
+	if effectID != nil {
+		drones, fighters = shipLocationReachesDrones(*effectID), shipLocationReachesFighters(*effectID)
+	}
+	out := items[:0:0]
+	for _, it := range items {
+		if (it.Kind == KindDrone && !drones) || (it.Kind == KindFighter && !fighters) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 // itemsInLocation: gli item "dentro" root (la nave contiene moduli/cariche/droni/fighter/subsystem/mode;
