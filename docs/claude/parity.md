@@ -37,7 +37,7 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
 - `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
-  `Summary ext: N passed, 0 failed.` (oggi 3963, 45 scenari, 0 pending).
+  `Summary ext: N passed, 0 failed.` (oggi 5323, 61 scenari, 0 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
   aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
@@ -72,7 +72,8 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   fighter Cenobite entrano nella simulazione del cap del bersaglio come `Fit.addDrain` (resistenza, riduzione
   per signature, portata). Trovati dal vivo: un singolo di runTime 'normal' legge la signature PRIMA dell'MWD
   (6730 e' 'late'), un fit proiettato dopo; il nos LOCALE riempie il cap del fit (pyfa forza capacitorNeed =
-  -powerTransferAmount).
+  -powerTransferAmount). Scram proiettato (singolo o fit): l'MWD resta acceso nei valori come pyfa
+  (`prj-scram-mwd-stiletto`, `prj-fit-scram-mwd-stiletto`); gli EffectStopper dell'SDE non toccano il 6730.
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.
