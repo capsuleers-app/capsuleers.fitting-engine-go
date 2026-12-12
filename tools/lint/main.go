@@ -25,7 +25,7 @@ import (
 	"strings"
 )
 
-var packages = []string{"internal/engine", "internal/derived", "internal/effects", "fitengine"}
+var packages = []string{"internal/engine", "internal/derived", "internal/effects", "internal/graphs", "fitengine"}
 
 func main() {
 	root := "."

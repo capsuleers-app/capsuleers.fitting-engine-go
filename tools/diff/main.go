@@ -22,6 +22,7 @@
 //	go run ./tools/diff -dump-corpus=c.json    # write the corpus (oracle specs) and stop
 //	go run ./tools/diff -source=scenarios      # parity-ext scenarios (test/parity-ext, not in `all` yet)
 //	go run ./tools/diff -write-ext             # regenerate test/parity-ext/fixtures-ext.json from the oracle
+//	go run ./tools/diff -write-graphs          # regenerate test/parity-ext/fixtures-graphs.json from the oracle
 //
 // $PYFA_DIR overrides the oracle location (default .pyfa).
 package main
@@ -56,6 +57,7 @@ type args struct {
 	recalibrate bool
 	dump        string
 	writeExt    bool
+	writeGraphs bool
 }
 
 func parseArgs() args {
@@ -73,6 +75,7 @@ func parseArgs() args {
 	flag.StringVar(&a.dump, "dump-corpus", "", "write the oracle specs (the corpus) to this JSON file and exit")
 	flag.BoolVar(&a.recalibrate, "recalibrate", false, "rewrite known-diffs.json + PYFA_REF from a strict run")
 	flag.BoolVar(&a.writeExt, "write-ext", false, "regenerate test/parity-ext/fixtures-ext.json from the oracle and exit")
+	flag.BoolVar(&a.writeGraphs, "write-graphs", false, "regenerate test/parity-ext/fixtures-graphs.json from the oracle and exit")
 	flag.Parse()
 	a.group = strings.ToLower(a.group)
 	if *ships != "" {
@@ -362,6 +365,10 @@ func main() {
 	chdirRoot()
 	if a.recalibrate {
 		recalibrate(a)
+		return
+	}
+	if a.writeGraphs {
+		writeGraphs()
 		return
 	}
 	if a.writeExt {

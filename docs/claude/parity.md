@@ -39,6 +39,12 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
   `Summary ext: N passed, 0 failed.` (oggi 6261, 70 scenari, 0 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
+- Grafici (`docs/claude/graphs.md`): `graph-scenarios.json` (fit + `requests` = GraphRequest) e
+  `fixtures-graphs.json` (serie dei getter di pyfa, op `graph-fixtures`, `go run ./tools/diff -write-graphs`,
+  byte identici al TS). `TestParityGraphs` confronta la curva "total" punto per punto (stesso numero di punti,
+  abs 1e-6 + rel 1e-9): `Summary ext-graphs: N passed, 0 failed, M pending-data.` (gate). `pending-data` =
+  la risposta ha `dataGaps` (il bundle non porta ancora `radius`): ammesso SOLO finché il dataset non ha il
+  campo (`datasetHasRadius`), poi è un errore.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
   aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
   dopo fix/system-effects-parity. Sweep usa e getta di quel fix (36 beacon WH × 17 fit + 37 altri × 8 fit,
@@ -109,6 +115,7 @@ bash scripts/gate.sh                                           # 662/0
 go run ./tools/diff -recalibrate     # PENDING REVIEW → classificare (bug → fix in entrambi i repo)
 go run ./tools/diff -source=all      # exit 0
 go run ./tools/diff -write-ext       # fixtures-ext.json al nuovo pin (identico al TS), poi gate di nuovo
+go run ./tools/diff -write-graphs    # fixtures-graphs.json al nuovo pin (identico al TS), poi gate di nuovo
 ```
 Automatico: `pyfa-pin-bump.yml` (domenica 14:00 UTC, dopo il bump TS delle 12:00) legge il pin TS,
 rigenera, gate, ricalibra (fixtures-ext NON ancora: da aggiungere al workflow, vedi piano SITE-230); commit solo senza voci da classificare, altrimenti PR `diff-parity` e run rossa.
