@@ -155,7 +155,7 @@ func toOurFit(spec fitSpec) *types.Fit {
 		Boosters: []types.FitBooster{}, Drones: []types.FitDrone{}, Subsystems: []types.FitSubsystem{}}
 	for _, m := range spec.Modules {
 		f.Modules = append(f.Modules, types.FitModule{ID: m.ID, Position: float64(m.Position), SlotType: m.SlotType,
-			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID})
+			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID, ReactiveResists: m.ReactiveResists})
 	}
 	for i, x := range spec.Fighters {
 		f.Fighters = append(f.Fighters, types.FitFighter{ID: "f" + itoa(i), TypeID: x.TypeID, Count: float64(x.Count), AbilityState: map[int]bool{}})
@@ -192,6 +192,9 @@ type oModule struct {
 	TypeID       int    `json:"typeID"`
 	State        string `json:"state"`
 	ChargeTypeID *int   `json:"chargeTypeID,omitempty"`
+	// Parity-ext scenarios only: rack position (heat) and reactive hardener pattern override.
+	Position   *int            `json:"position,omitempty"`
+	RahPattern json.RawMessage `json:"rahPattern,omitempty"`
 }
 type oDrone struct {
 	TypeID int `json:"typeID"`
@@ -234,7 +237,12 @@ func toOracleSpec(spec fitSpec, id string) oracleSpec {
 	o := oracleSpec{ID: id, ShipTypeID: spec.ShipTypeID, ModeTypeID: spec.ModeTypeID,
 		Modules: []oModule{}, Drones: []oDrone{}, Subsystems: []oTyped{}, Fighters: []oFighter{}, Implants: []oTyped{}, Boosters: []oBooster{}}
 	for _, m := range spec.Modules {
-		o.Modules = append(o.Modules, oModule{m.TypeID, string(m.State), m.ChargeTypeID})
+		om := oModule{TypeID: m.TypeID, State: string(m.State), ChargeTypeID: m.ChargeTypeID, RahPattern: m.RahPattern}
+		if m.SendPosition {
+			pos := m.Position
+			om.Position = &pos
+		}
+		o.Modules = append(o.Modules, om)
 	}
 	for _, d := range spec.Drones {
 		o.Drones = append(o.Drones, oDrone{d.TypeID, d.Count, d.Active})

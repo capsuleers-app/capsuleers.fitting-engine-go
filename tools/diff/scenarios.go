@@ -43,6 +43,11 @@ type scenarioFit struct {
 		TypeID       int               `json:"typeID"`
 		State        types.ModuleState `json:"state"`
 		ChargeTypeID *int              `json:"chargeTypeID"`
+		// ReactiveResists: manual reactive hardener resists (engine); RahPattern: pyfa's per-module
+		// pattern override, "disable" or [em,th,ki,ex] (oracle). A scenario pairs a manual vector with the
+		// pattern pyfa converges to it from.
+		ReactiveResists *types.Resistances `json:"reactiveResists"`
+		RahPattern      json.RawMessage    `json:"rahPattern"`
 	} `json:"modules"`
 	Drones     []specDrone   `json:"drones"`
 	Fighters   []specFighter `json:"fighters"`
@@ -89,12 +94,15 @@ type scenario struct {
 	raw map[string]json.RawMessage
 }
 
+// toSpec: scenario modules carry their rack position to the oracle too (heat.py counts the rack
+// position, empty slots included), so a scenario lists each rack in ascending position.
 func (f scenarioFit) toSpec(fitType string) fitSpec {
 	s := fitSpec{ShipTypeID: f.ShipTypeID, FitType: fitType, ModeTypeID: f.ModeTypeID,
 		Drones: f.Drones, Fighters: f.Fighters, Implants: f.Implants}
 	for _, m := range f.Modules {
 		s.Modules = append(s.Modules, specModule{ID: m.ID, Position: m.Position, SlotType: m.SlotType,
-			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID})
+			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID, ReactiveResists: m.ReactiveResists,
+			RahPattern: m.RahPattern, SendPosition: true})
 	}
 	for _, x := range f.Subsystems {
 		s.Subsystems = append(s.Subsystems, x.TypeID)

@@ -213,6 +213,11 @@ type specModule struct {
 	TypeID       int
 	State        types.ModuleState
 	ChargeTypeID *int
+	// Parity-ext scenarios only (scenarios.go): manual reactive hardener resists for the engine, the pyfa
+	// pattern override for the oracle, and whether the rack position goes to the oracle (heat).
+	ReactiveResists *types.Resistances
+	RahPattern      json.RawMessage
+	SendPosition    bool
 }
 
 type specDrone struct{ TypeID, Count, Active int }

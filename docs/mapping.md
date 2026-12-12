@@ -24,6 +24,8 @@ Where a change in one repo goes in the other (CONTRIBUTING.md §1). One Go file 
 | `src/derived/remoteReps.ts` | `internal/derived/remote_reps.go` |
 | `src/capWarfare.ts` | `internal/engine/cap_warfare.go` |
 | `src/derived/mining.ts` | `internal/derived/mining.go` |
+| `src/derived/heat.ts` | `internal/derived/heat.go` |
+| `src/reactiveHardener.ts` | `internal/engine/reactive_hardener.go` |
 | `src/derived/bombing.ts` | `internal/derived/bombing.go` |
 | `src/effects/{weapon,ewar}.ts` | `internal/effects/{weapon,ewar}.go` |
 | `src/fitChecks.ts` | `fitengine/checks/fit_checks.go` (+ `internal/engine/fit_checks.go` for what the engine itself needs) |

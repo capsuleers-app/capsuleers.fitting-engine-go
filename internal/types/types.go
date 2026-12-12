@@ -327,6 +327,11 @@ type FitModule struct {
 	State        ModuleState
 	ChargeTypeID *int
 	Mutator      *MutatorData
+	// ReactiveResists: distribuzione delle resistenze di un hardener reattivo (Reactive Armor/Shield
+	// Hardener) regolata a mano, frazioni 0..1 (0,3 = 30 %); sostituisce l'adattamento al profilo di danno
+	// se ogni valore e' in [0,1] e la somma e' quella del modulo (Σ 1-risonanza, 0,6 per la RAH), altrimenti
+	// e' ignorata. nil = adattamento automatico.
+	ReactiveResists *Resistances
 }
 
 type FitDrone struct {

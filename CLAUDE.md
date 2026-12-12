@@ -46,5 +46,6 @@ Comandi pesanti: `systemd-run --user --scope -p MemoryMax=6G …` e `go test -p 
 | engine | docs/claude/engine.md | tocchi `fitengine/`, `internal/`: orchestratore, modificatori, stacking, derived |
 | gemello TS | docs/claude/twin.md | porti un fix da/verso eve-fit-engine, tocchi tabelle doppie o fixture |
 | parità | docs/claude/parity.md | tocchi `test/`, `tools/diff`, `tools/stacking`, oracolo/pin pyfa |
+| calore / RAH a mano | docs/claude/heat-rah.md | tocchi heat.go, reactive_hardener.go o i campi heat*/reactive* (contratto sito) |
 | rilascio | docs/claude/release.md | tocchi `VERSION`, `data/`, `tools/syncdata` o i workflow di CI/rilascio |
 | marchio | ../../docs/claude/brand.md | tocchi l'emblema |
