@@ -251,8 +251,10 @@ type fitSpec struct {
 	CommandLinks  []types.CommandLink
 	CommandFits   []types.CommandFit
 	ProjectedFits []types.ProjectedFit
-	oracleExtra   map[string]json.RawMessage
-	extraTypes    []int
+	// Projected: moduli proiettati singoli (engine; all'oracolo verbatim in oracleExtra).
+	Projected   []types.ProjectedSource
+	oracleExtra map[string]json.RawMessage
+	extraTypes  []int
 }
 
 func weaponList(p *pool, kind string) []*types.SdeType {

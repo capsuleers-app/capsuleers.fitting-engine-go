@@ -43,8 +43,12 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
 - `derived/`: offense, ehp, tank, capacitor (porto di `eos/capSim.py`: cicli interi, torrette a volley,
   cap booster `clipSize=0` = infinito, `moduleReactivationDelay` nel ciclo, costo di attivazione una volta
   per modulo anche con più effetti di scarica: Dual Afocal Light Laser I, 6633; niente stagger per chi ha
-  l'effetto `turretFitted` 42, armi e anche laser minerari, come `mod.hardpoint == TURRET` di pyfa),
+  l'effetto `turretFitted` 42, armi e anche laser minerari, come `mod.hardpoint == TURRET` di pyfa;
+  nos locale = riempimento come il force di 6197; in coda i drain proiettati di `ctx.IncomingCapDrains`),
   structure, application.
+- `engine/cap_warfare.go`: guerra del cap proiettata = `Fit.addDrain` di pyfa (101 bombe Void, 6184, 6187,
+  6197, 6216, 6434 x squadrone, 6477, 6691), raccolta al passo 6 per sorgente e copia; lo stesso numero va in
+  `derived.projected[].perSecond`. Un singolo di runTime 'normal' legge la signature senza l'MWD.
 - `derived/remote_reps.go`: RR in uscita (pyfa Module/Drone/Fit.getRemoteReps): gruppi di pyfa, ciclo
   `rawCycleTime` + `moduleReactivationDelay` (factorReload spento), spool a gradini `SpoolupScale` (attr
   2797/2796, non il gestore legacy `ApplyLegacyMutadaptiveSpool`, che legge 2767 ed e' inerte), attributo

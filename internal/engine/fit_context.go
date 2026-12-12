@@ -57,6 +57,8 @@ type FitContext struct {
 	ProjectedSources []*ItemState
 	// StoppedLocalEffectIDs: effetti locali che il dispatcher deve saltare (EffectStopper).
 	StoppedLocalEffectIDs *omap.Set[int]
+	// IncomingCapDrains: neut/nos/cap transmitter proiettati sul fit (Fit.__extraDrains di pyfa), per il capSim.
+	IncomingCapDrains []IncomingCapDrain
 }
 
 func NewFitContext(init FitContextInit) *FitContext {

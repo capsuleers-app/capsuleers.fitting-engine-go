@@ -31,7 +31,7 @@ con il suo `round(avg, 3)` (pyRound3). Nessun fit dei corpus monta 98817: verifi
 Terza verifica, per ciò che i corpora casuali non raggiungono (overheat, effetti di sistema; poi fleet boost,
 fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-plan.md`).
 - `scenarios.json`: scenari scritti a mano = fit-spec dell'oracolo + id/slotType/position per l'engine; chiavi
-  opzionali `systemEffectTypeID`, `factorReload`, `commandLinks`, `commandFits`, `projectedFits`; `pending`
+  opzionali `systemEffectTypeID`, `factorReload`, `commandLinks`, `commandFits`, `projectedFits`, `projected`; `pending`
   = input che l'engine non prende ancora (saltati dai confronti, ma calcolati dall'oracolo).
 - `fixtures-ext.json`: valori pyfa al pin, GENERATI (`go run ./tools/diff -write-ext`; i byte li scrive
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
@@ -65,8 +65,14 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
 - Fleet (PR-3a/3b/4, scenari `cmd-*` e `prj-*`): chiavi di scenario `commandLinks`, `commandFits`,
   `projectedFits` passate a oracolo ed engine; `incomingReps.{shield,armor,hull,armorPreSpool,armorFullSpool}`
   (Fit._getApplied*Rr, emesso per ogni fit, 0 senza proiezioni). Trovati dal vivo: ewar proiettato nel gruppo
-  `default:<attr>` come gli handler pyfa, effetti dei droni 6687-6690/6692-6694 portati (prima fuori scope; 6691 neut resta fuori). Non coperta: guerra
-  del cap proiettata (neut/nos/transmitter fuori dalla cap sim, pyfa li mette in `addDrain`).
+  `default:<attr>` come gli handler pyfa, effetti dei droni 6687-6690/6692-6694 portati (prima fuori scope).
+- Guerra del cap proiettata (PR-4b, scenari `prj-*` con neut/nos/transmitter, `cap-vexor-local-neut-nos`): nuova
+  chiave di scenario `projected` (moduli proiettati singoli `{typeID, state, chargeTypeID?, projectionRange?}`,
+  aggiunti come la GUI di pyfa) a oracolo ed engine. Neut/nos/cap transmitter/bombe Void/droni EV (6691)/
+  fighter Cenobite entrano nella simulazione del cap del bersaglio come `Fit.addDrain` (resistenza, riduzione
+  per signature, portata). Trovati dal vivo: un singolo di runTime 'normal' legge la signature PRIMA dell'MWD
+  (6730 e' 'late'), un fit proiettato dopo; il nos LOCALE riempie il cap del fit (pyfa forza capacitorNeed =
+  -powerTransferAmount).
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.

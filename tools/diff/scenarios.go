@@ -78,6 +78,13 @@ type scenario struct {
 		ProjectionRange *float64    `json:"projectionRange"`
 		Active          *bool       `json:"active"`
 	} `json:"projectedFits"`
+	// Projected: moduli proiettati singoli (la lista "Projected" di pyfa), con stato, carica e portata.
+	Projected []struct {
+		TypeID          int               `json:"typeID"`
+		State           types.ModuleState `json:"state"`
+		ChargeTypeID    *int              `json:"chargeTypeID"`
+		ProjectionRange *float64          `json:"projectionRange"`
+	} `json:"projected"`
 	// raw keeps every key verbatim for the oracle (commandLinks, factorReload, amounts, ranges…).
 	raw map[string]json.RawMessage
 }
@@ -125,8 +132,16 @@ func (sc scenario) spec() fitSpec {
 		s.ProjectedFits = append(s.ProjectedFits, types.ProjectedFit{Fit: *toOurFit(p.Fit.toSpec("")),
 			Amount: amount, ProjectionRange: p.ProjectionRange, Active: p.Active == nil || *p.Active})
 	}
+	for i, p := range sc.Projected {
+		state := p.State
+		if state == "" {
+			state = types.StateActive
+		}
+		s.Projected = append(s.Projected, types.ProjectedSource{ID: fmt.Sprintf("p%d", i), TypeID: p.TypeID,
+			State: state, ChargeTypeID: p.ChargeTypeID, ProjectionRange: p.ProjectionRange})
+	}
 	s.oracleExtra = map[string]json.RawMessage{}
-	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits"} {
+	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits", "projected"} {
 		if v, ok := sc.raw[k]; ok {
 			s.oracleExtra[k] = v
 		}
@@ -139,6 +154,12 @@ func (sc scenario) spec() fitSpec {
 	}
 	for _, p := range sc.ProjectedFits {
 		s.extraTypes = append(s.extraTypes, specTypes(p.Fit.toSpec(""))...)
+	}
+	for _, p := range sc.Projected {
+		s.extraTypes = append(s.extraTypes, p.TypeID)
+		if p.ChargeTypeID != nil {
+			s.extraTypes = append(s.extraTypes, *p.ChargeTypeID)
+		}
 	}
 	return s
 }
@@ -187,7 +208,8 @@ func uniformProfile() *types.DamageProfile {
 func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *types.DamageProfile, spec fitSpec) (*flat, error) {
 	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
 		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent,
-		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits, ProjectedFits: spec.ProjectedFits})
+		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits, ProjectedFits: spec.ProjectedFits,
+		Projected: spec.Projected})
 	if err != nil {
 		return nil, err
 	}

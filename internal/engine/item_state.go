@@ -138,6 +138,23 @@ func (s *ItemState) GetFinal(id int, fallback float64) float64 {
 	return s.clampToCaps(id, ma.Compute(nil))
 }
 
+// GetFinalExcluding e' getFinal senza le afflictions che skip scarta (calcolo nuovo, la cache resta): cio'
+// che legge un handler pyfa prima che un effetto di runTime successivo sia applicato.
+func (s *ItemState) GetFinalExcluding(id int, skip func(a types.ModifierAffliction) bool, fallback float64) float64 {
+	ma, ok := s.Attrs.Get(id)
+	if !ok {
+		return fallback
+	}
+	tmp := NewModifiedAttribute(ma.AttributeID, ma.Base)
+	for _, a := range ma.Afflictions {
+		if skip(a) {
+			continue
+		}
+		tmp.AddAffliction(a)
+	}
+	return s.clampToCaps(id, tmp.Compute(nil))
+}
+
 // clampToCaps replica `__calculateValue` di pyfa: il tetto/minimo e' un altro
 // attributo letto su QUESTO item.
 func (s *ItemState) clampToCaps(id int, value float64) float64 {

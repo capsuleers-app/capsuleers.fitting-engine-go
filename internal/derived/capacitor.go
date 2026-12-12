@@ -151,15 +151,31 @@ func collectDrains(ctx *engine.FitContext, dataset *types.FittingDataset) ([]dra
 			}
 		}
 	}
+	// Fit.iterDrains di pyfa: neut/nos/cap transmitter proiettati, in coda, sfalsati, ciclo int().
+	for _, d := range ctx.IncomingCapDrains {
+		cycleMs := math.Trunc(d.CycleMs)
+		drains = append(drains, drainEntry{cycleMs: cycleMs, capNeed: d.CapNeed, clipSize: 0, reloadMs: 0, isInjector: false, disableStagger: false})
+		if d.CapNeed > 0 {
+			totalGrossDrain += d.CapNeed / (d.CycleMs / 1000)
+		}
+	}
 	return drains, totalGrossDrain
 }
+
+const effectEnergyNosferatuLocal = 6197
+const attrPowerTransferAmountCap = 90
 
 func drainEntryFromEffect(effect *types.SdeEffect, mod *engine.ItemState) *drainEntry {
 	if effect.DischargeAttributeID == nil {
 		return nil
 	}
 	discharge := mod.GetFinal(*effect.DischargeAttributeID, 0)
-	if discharge <= 0 {
+	if effect.ID == effectEnergyNosferatuLocal {
+		// Effect6197 di pyfa nel contesto 'module': force('capacitorNeed', -powerTransferAmount), il nos
+		// locale riempie il cap del fit (pyfa assume un bersaglio con piu' cap).
+		discharge = -mod.GetFinal(attrPowerTransferAmountCap, 0)
+	}
+	if discharge == 0 {
 		return nil
 	}
 	baseCycleMs := 1000.0 // ripiego per gli effetti di discharge senza durata

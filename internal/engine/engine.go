@@ -112,6 +112,16 @@ func droneActiveCount(fit *types.Fit, id string) int {
 	return 0
 }
 
+// fighterCount: il count dello squadrone nel fit (0 se non c'e').
+func fighterCount(fit *types.Fit, id string) float64 {
+	for i := range fit.Fighters {
+		if fit.Fighters[i].ID == id {
+			return fit.Fighters[i].Count
+		}
+	}
+	return 0
+}
+
 // projectedFitState: un fit proiettato attivo, gia' calcolato.
 type projectedFitState struct {
 	index           int
@@ -123,7 +133,7 @@ type projectedFitState struct {
 // projectionReportsFor: i rapporti di una sorgente proiettata attiva (RR in entrata, guerra del capacitore,
 // ECM, poi quello generico iniettato da fitengine); fighterReports prima. sourceFitIndex nil = Projected
 // singolo.
-func projectionReportsFor(item *ItemState, distance *float64, ctx *FitContext, opts *ComputeFitOptions, sourceFitIndex *int) []ProjectedEffectReport {
+func projectionReportsFor(item *ItemState, distance *float64, ctx *FitContext, opts *ComputeFitOptions, sourceFitIndex *int, drains []IncomingCapDrain) []ProjectedEffectReport {
 	var out []ProjectedEffectReport
 	add := func(r ProjectedEffectReport) {
 		if sourceFitIndex != nil {
@@ -149,6 +159,8 @@ func projectionReportsFor(item *ItemState, distance *float64, ctx *FitContext, o
 		return out
 	}
 	if cap := BuildCapWarfareReport(item, distance, ctx); cap != nil {
+		// Il valore e' quello che entra nel capSim (resistenza, signature, portata come pyfa).
+		cap.PerSecond = CapWarfareFromDrains(drains)
 		sign := "injection"
 		if cap.PerSecond >= 0 {
 			sign = "drain"
@@ -473,7 +485,9 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 				}
 				ApplyLegacyProjectionEwar(projectedItem, ps.ProjectionRange, ctx)
 				incomingReps = append(incomingReps, CollectIncomingReps(projectedItem, ps.ProjectionRange, ctx)...)
-				projectionReports = append(projectionReports, projectionReportsFor(projectedItem, ps.ProjectionRange, ctx, opts, nil)...)
+				drains := CollectIncomingCapDrains(projectedItem, ps.ProjectionRange, ctx, true, 0)
+				ctx.IncomingCapDrains = append(ctx.IncomingCapDrains, drains...)
+				projectionReports = append(projectionReports, projectionReportsFor(projectedItem, ps.ProjectionRange, ctx, opts, nil, drains)...)
 			}
 		}
 		ctx.Target = previousTarget
@@ -484,7 +498,7 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 		zero := 0.0
 		for _, pf := range projectedFits {
 			idx := pf.index
-			apply := func(src *ItemState, distance *float64) {
+			apply := func(src *ItemState, distance *float64, squadron float64) {
 				if src.State != types.StateActive && src.State != types.StateOverload {
 					return
 				}
@@ -495,7 +509,9 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 				ApplySourceItem(src, ctx, dataset, PassProjected)
 				ApplyLegacyProjectionEwar(src, distance, ctx)
 				incomingReps = append(incomingReps, CollectIncomingReps(src, distance, ctx)...)
-				projectionReports = append(projectionReports, projectionReportsFor(src, distance, ctx, opts, &idx)...)
+				drains := CollectIncomingCapDrains(src, distance, ctx, false, squadron)
+				ctx.IncomingCapDrains = append(ctx.IncomingCapDrains, drains...)
+				projectionReports = append(projectionReports, projectionReportsFor(src, distance, ctx, opts, &idx, drains)...)
 			}
 			// pyfa __runProjectionEffects: droni e fighter a portata 0, poi i moduli alla portata della
 			// proiezione, ognuno ripetuto amount volte.
@@ -503,14 +519,14 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 				// Droni: ogni effetto per drone attivo (pyfa: amountActive volte, effetti non 'grouped').
 				for _, d := range pf.st.Drones {
 					for k := 0; k < droneActiveCount(pf.st.Fit, d.ID); k++ {
-						apply(d, &zero)
+						apply(d, &zero, 0)
 					}
 				}
 				for _, f := range pf.st.Fighters {
-					apply(f, &zero)
+					apply(f, &zero, FighterSquadronAmount(f, fighterCount(pf.st.Fit, f.ID)))
 				}
 				for _, m := range pf.st.Modules {
-					apply(m, pf.projectionRange)
+					apply(m, pf.projectionRange, 0)
 				}
 			}
 		}
