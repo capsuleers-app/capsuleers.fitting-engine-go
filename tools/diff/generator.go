@@ -14,6 +14,7 @@ package main
 // compute the same thing, and the diff is what matters. The RNG is seeded by shipTypeID.
 
 import (
+	"encoding/json"
 	"math"
 	"regexp"
 
@@ -240,6 +241,12 @@ type fitSpec struct {
 	Implants   []specImplant
 	Boosters   []specBooster
 	ModeTypeID *int
+	// Parity-ext scenarios only (scenarios.go): the beacon goes to both engines; oracleExtra (commandLinks,
+	// commandFits, projectedFits, factorReload) only to the oracle, verbatim; extraTypes (nested fits,
+	// beacon) join the attribute-drift check.
+	SystemEffectTypeID *int
+	oracleExtra        map[string]json.RawMessage
+	extraTypes         []int
 }
 
 func weaponList(p *pool, kind string) []*types.SdeType {

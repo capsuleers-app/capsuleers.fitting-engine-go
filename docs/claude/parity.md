@@ -27,6 +27,24 @@ shield passano da un solo helper, `eos/utils/reactiveHardener.py`, portato in `A
 con il suo `round(avg, 3)` (pyRound3). Nessun fit dei corpus monta 98817: verificato a parte su 42 fit
 (6 scafi × 7 combinazioni con DCU, hardener, due RSH, offline, RAH), uguali a pyfa a 1e-4 in entrambi i repo.
 
+## Suite parity-ext (`test/parity-ext/`, identica nei due repo)
+Terza verifica, per ciò che i corpora casuali non raggiungono (overheat, effetti di sistema; poi fleet boost,
+fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-plan.md`).
+- `scenarios.json`: scenari scritti a mano = fit-spec dell'oracolo + id/slotType/position per l'engine; chiavi
+  opzionali `systemEffectTypeID`, `factorReload`, `commandLinks`, `commandFits`, `projectedFits`; `pending`
+  = input che l'engine non prende ancora (saltati dai confronti, ma calcolati dall'oracolo).
+- `fixtures-ext.json`: valori pyfa al pin, GENERATI (`go run ./tools/diff -write-ext`; i byte li scrive
+  l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
+- `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
+  ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
+  `Summary ext: N passed, 0 failed.` (oggi 396, 9 scenari + 3 pending).
+- `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
+- Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
+  aggiunge. Al 12/12 restano fuori 3 effetti di sistema divergenti (piano SITE-230, esito PR-0).
+- Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
+  .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
+  `Thermodynamics` di heat.py e getter dei grafici importati headless.
+
 ## Deriva SDE (identica nei due repo)
 Un fit è saltato e dichiarato sotto `=== ORACLE SDE DRIFT` (non UNEXPECTED) se usa un tipo che il pyfa
 pinnato: (a) non conosce (`dropped` dell'oracolo), oppure (b) descrive con attributi base diversi
@@ -51,9 +69,10 @@ go run ./tools/stacking -fetch-sde && go run ./tools/stacking  # JSON identico a
 bash scripts/gate.sh                                           # 662/0
 go run ./tools/diff -recalibrate     # PENDING REVIEW → classificare (bug → fix in entrambi i repo)
 go run ./tools/diff -source=all      # exit 0
+go run ./tools/diff -write-ext       # fixtures-ext.json al nuovo pin (identico al TS), poi gate di nuovo
 ```
 Automatico: `pyfa-pin-bump.yml` (domenica 14:00 UTC, dopo il bump TS delle 12:00) legge il pin TS,
-rigenera, gate, ricalibra; commit solo senza voci da classificare, altrimenti PR `diff-parity` e run rossa.
+rigenera, gate, ricalibra (fixtures-ext NON ancora: da aggiungere al workflow, vedi piano SITE-230); commit solo senza voci da classificare, altrimenti PR `diff-parity` e run rossa.
 `diff-parity.yml` avvisa se i due pin divergono.
 
 ## Generatore stacking (`tools/stacking`)

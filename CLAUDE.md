@@ -8,12 +8,13 @@ Percorsi relativi a questa cartella; orchestrazione in `../../CLAUDE.md`.
 
 ## Comandi
 ```bash
-go vet ./... && go run ./tools/lint && go test ./...   # unit + parità fixture 662/0 + coverage + droni
+go vet ./... && go run ./tools/lint && go test ./...   # unit + parità 662/0 + parity-ext + coverage + droni
 go test ./test/parity -run TestPyfaParity -count=1 -v  # verifica "Summary: 662 passed, 0 failed." (rtk nasconde i FAIL)
 bash scripts/gate.sh                                   # gate di rilascio completo (anche GOAMD64=v3 + drift data/)
 bash scripts/setup-pyfa-oracle.sh                      # oracolo pyfa in .pyfa/ al commit di PYFA_REF
 go run ./tools/diff -source=all                        # harness differenziale vs pyfa (generated|implants|workbench)
 go run ./tools/diff -recalibrate                       # dopo un cambio di pin: known-diffs.json + PYFA_REF
+go run ./tools/diff -source=scenarios|-write-ext       # parity-ext (test/parity-ext): scenari vs pyfa | rigenera fixture
 go run ./tools/stacking [-check] [-from-json]          # registro stacking da pyfa pinnato (-fetch-sde prima)
 go run ./tools/syncdata [-check|-version X.Y.Z|-latest]  # data/ dal tarball npm eve-fit-engine@VERSION
 go run ./tools/drift [-update]                         # effects.py di pyfa vs snapshot + LegacyEffectIDs
