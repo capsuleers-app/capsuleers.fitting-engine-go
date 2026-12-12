@@ -23,6 +23,8 @@ type ComputeFitOptions struct {
 	SystemEffectTypeID        *int
 	// CommandLinks: link di comando generici (la "lista burst" di pyfa), applicati dopo i fit comando.
 	CommandLinks []types.CommandLink
+	// CommandFits: fit comando interi (calcolati prima, i loro burst entrano prima dei link).
+	CommandFits []types.CommandFit
 	// BuildProjectionReport e' buildProjectionReport (effects/ewar.ts): iniettato da fitengine perche'
 	// internal/effects dipende da internal/engine (niente cicli).
 	BuildProjectionReport func(source *ItemState, ctx *FitContext) ProjectedEffectReport
@@ -95,6 +97,27 @@ func projectedModule(ps *types.ProjectedSource, dataset *types.FittingDataset) (
 	}, t, chargeType), true
 }
 
+// AllVSkillProfile: ogni skill del dataset a V (il personaggio di default di un fit annidato, come l'oracolo).
+func AllVSkillProfile(dataset *types.FittingDataset) *types.SkillProfile {
+	skills := omap.New[int, int]()
+	bucket := &dataset.TypesByBucket[types.BucketSkills]
+	for i := 0; i < bucket.Len(); i++ {
+		id, _ := bucket.At(i)
+		skills.Set(id, 5)
+	}
+	return &types.SkillProfile{Name: "All V", IsDefault: true, Source: "preset", Skills: skills}
+}
+
+// nestedState calcola un fit annidato (comando o proiettato) da solo: le sue skill (default All V), nessuna
+// altra opzione del fit principale, nessun annidamento ulteriore (pyfa non segue i command/projected di un
+// fit calcolato in CalcType.COMMAND/PROJECTED).
+func nestedState(fit *types.Fit, sp *types.SkillProfile, dataset *types.FittingDataset, opts *ComputeFitOptions) (*FitState, error) {
+	if sp == nil {
+		sp = AllVSkillProfile(dataset)
+	}
+	return ApplyModifiers(fit, dataset, &ComputeFitOptions{SkillProfile: sp, BuildProjectionReport: opts.BuildProjectionReport})
+}
+
 // ApplyModifiers e' la prima parte di computeFit: costruisce gli item e applica, nell'ordine del TS,
 // skill, nave, subsystem, bonus del personaggio, moduli, droni, fighter, mode, gestori legacy e
 // proiezioni.
@@ -102,6 +125,21 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	shipType, ok := dataset.GetType(fit.ShipTypeID)
 	if !ok {
 		return nil, fmt.Errorf("computeFit: unknown ship typeID %d", fit.ShipTypeID)
+	}
+
+	// Fit comando: pyfa li calcola PRIMA del fit (CalcType.COMMAND), ognuno da solo; i loro burst attivi e
+	// caricati entrano in commandBonuses nell'ordine della lista.
+	var commandFitBursts []CommandFitBursts
+	for i := range opts.CommandFits {
+		cf := &opts.CommandFits[i]
+		if !cf.Active {
+			continue
+		}
+		bst, err := nestedState(&cf.Fit, cf.SkillProfile, dataset, opts)
+		if err != nil {
+			return nil, fmt.Errorf("commandFits[%d]: %w", i, err)
+		}
+		commandFitBursts = append(commandFitBursts, CommandFitBursts{Index: i, Bursts: CollectBursts(bst.Ctx.Modules)})
 	}
 
 	ship := MakeShipState(shipType)
@@ -294,7 +332,7 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	// (overloadSelf*, applicati sopra con lo stacking pyfa); riapplicarli qui li raddoppiava.
 	// Command burst prima dei prop mod: pyfa applica i command boost a fine runTime 'normal', AB/MWD sono
 	// 'late' e leggono speedFactor gia' modificato (Rapid Deployment).
-	commandBonuses := ApplyLegacyCommandBursts(ctx, nil, opts.CommandLinks)
+	commandBonuses := ApplyLegacyCommandBursts(ctx, commandFitBursts, opts.CommandLinks)
 	ApplyLegacyPropMods(ctx)
 	ApplyLegacyEntosisLink(ctx)
 	ApplyLegacyCapitalEhe(ctx)

@@ -455,6 +455,15 @@ type CommandLink struct {
 	Active   bool
 }
 
+// CommandFit: un fit intero che da' i suoi command burst al fit principale (pyfa commandFits, CalcType.COMMAND).
+// Il booster si calcola con le SUE skill (SkillProfile nil = All V) e senza i propri fit comando/proiettati,
+// link, beacon o spool: un solo livello di annidamento, come pyfa.
+type CommandFit struct {
+	Fit          Fit
+	SkillProfile *SkillProfile
+	Active       bool
+}
+
 // TargetProfile (types.ts).
 type TargetProfile struct {
 	ID              *string

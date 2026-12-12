@@ -29,6 +29,7 @@ type (
 	WeaponContribution    = types.WeaponContribution
 	CommandLink           = types.CommandLink
 	CommandBonus          = types.CommandBonus
+	CommandFit            = types.CommandFit
 )
 
 // CommandLinkTypes: i linkType accettati da CommandLinks (chiavi di COMMAND_LINK_DEFS di pyfa, nel suo ordine).

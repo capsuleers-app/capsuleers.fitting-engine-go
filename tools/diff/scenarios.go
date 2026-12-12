@@ -69,10 +69,14 @@ type scenario struct {
 		Active   *bool   `json:"active"`
 	} `json:"commandLinks"`
 	CommandFits []struct {
-		Fit scenarioFit `json:"fit"`
+		Fit    scenarioFit `json:"fit"`
+		Active *bool       `json:"active"`
 	} `json:"commandFits"`
 	ProjectedFits []struct {
-		Fit scenarioFit `json:"fit"`
+		Fit             scenarioFit `json:"fit"`
+		Amount          *int        `json:"amount"`
+		ProjectionRange *float64    `json:"projectionRange"`
+		Active          *bool       `json:"active"`
 	} `json:"projectedFits"`
 	// raw keeps every key verbatim for the oracle (commandLinks, factorReload, amounts, ranges…).
 	raw map[string]json.RawMessage
@@ -107,6 +111,11 @@ func (sc scenario) spec() fitSpec {
 	for _, l := range sc.CommandLinks {
 		s.CommandLinks = append(s.CommandLinks, types.CommandLink{LinkType: l.LinkType, Strength: l.Strength,
 			Mindlink: l.Mindlink, Active: l.Active == nil || *l.Active})
+	}
+	for _, c := range sc.CommandFits {
+		// SkillProfile nil: il default del motore per i fit annidati (All V, come l'oracolo).
+		s.CommandFits = append(s.CommandFits, types.CommandFit{Fit: *toOurFit(c.Fit.toSpec("")),
+			Active: c.Active == nil || *c.Active})
 	}
 	s.oracleExtra = map[string]json.RawMessage{}
 	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits"} {
@@ -170,7 +179,7 @@ func uniformProfile() *types.DamageProfile {
 func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *types.DamageProfile, spec fitSpec) (*flat, error) {
 	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
 		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent,
-		CommandLinks: spec.CommandLinks})
+		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits})
 	if err != nil {
 		return nil, err
 	}

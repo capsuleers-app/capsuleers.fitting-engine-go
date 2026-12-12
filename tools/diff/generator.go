@@ -249,6 +249,7 @@ type fitSpec struct {
 	SpoolPercent *float64
 	// CommandLinks: link generici (engine; all'oracolo vanno verbatim in oracleExtra).
 	CommandLinks []types.CommandLink
+	CommandFits  []types.CommandFit
 	oracleExtra  map[string]json.RawMessage
 	extraTypes   []int
 }
