@@ -19,7 +19,13 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   fighter → mode → gestori legacy → derive. Le letture sono EAGER (quelle di pyfa lazy): una sorgente va
   applicata dopo tutto ciò che modifica gli attributi che inoltra (impianti 'Xyston' prima dei rig;
   `RuntimeEarliestEffectIds` = Rig Synchronizer per tutti i moduli prima). Command burst: PRIMA dei prop
-  mod (Rapid Deployment entra nella velocita'), una voce per warfareBuffID come `addCommandBonus`.
+  mod (Rapid Deployment entra nella velocita'), una voce per warfareBuffID come `addCommandBonus`, in
+  ordine fit comando (`CommandFits`, calcolati prima da soli con `nestedState`, skill proprie o All V) → link
+  generici (`CommandLinks`, tabelle `commandLinkDefs`/`warfareLinkBaseValues` di commandLink.py) → burst locali.
+  Passo 6, proiezioni: prima i `Projected` singoli (item nudi), poi i `ProjectedFits` (item del fit sorgente gia'
+  calcolato, `PassProjected` = solo domain targetID; droni una volta per drone attivo e fighter a portata 0, moduli
+  a `ProjectionRange`, tutto x `Amount`). `CollectIncomingReps` → `derived.IncomingReps` (rendimenti decrescenti
+  `_getApplied*Rr`). Contratto per il sito: `../../docs/claude/fitting-fleet-contract.md`.
   Overload: SOLO gli effetti dogma di categoria 5 (`AppliesAtState`), nessun gestore legacy (lo
   raddoppiava: MWD surriscaldato +50% +50%). Fixture e harness non surriscaldano: coperto da `overload_test.go`.
 - `engine/modifier_engine.go`: dispatcher `modifierInfo` + ~85 gestori `applyLegacy*` + tabelle. Beacon:

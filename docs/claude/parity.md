@@ -37,7 +37,7 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
 - `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
-  `Summary ext: N passed, 0 failed.` (oggi 2536, 30 scenari + 3 pending).
+  `Summary ext: N passed, 0 failed.` (oggi 3963, 45 scenari, 0 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Uno scenario che diverge non entra (né pending né known-diffs): si corregge l'engine nei due repo, poi si
   aggiunge. I 3 effetti di sistema divergenti di PR-0 (Black Hole, Magnetar, Red Giant C6) sono rientrati
@@ -62,6 +62,11 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   `bombing.<em|thermal|kinetic|explosive>.<0..5>` (formula GUI copiata nell'oracolo, chiavi stringa perche'
   gli array non si appiattiscono; divisione per zero = null). L'oracolo ora mette i beacon in ONLINE come
   la GUI (toModule accetta il fallback ACTIVE solo se `isValidState`): nessuna fixture esistente cambia.
+- Fleet (PR-3a/3b/4, scenari `cmd-*` e `prj-*`): chiavi di scenario `commandLinks`, `commandFits`,
+  `projectedFits` passate a oracolo ed engine; `incomingReps.{shield,armor,hull,armorPreSpool,armorFullSpool}`
+  (Fit._getApplied*Rr, emesso per ogni fit, 0 senza proiezioni). Trovati dal vivo: ewar proiettato nel gruppo
+  `default:<attr>` come gli handler pyfa, effetti dei droni 6687-6690/6692-6694 portati (prima fuori scope; 6691 neut resta fuori). Non coperta: guerra
+  del cap proiettata (neut/nos/transmitter fuori dalla cap sim, pyfa li mette in `addDrain`).
 - Spike dell'oracolo riproducibile: `echo '{"op":"selftest"}' | (cd .pyfa && PYTHONPATH=.:_oracle_stubs
   .venv/bin/python ../oracle/pyfa_oracle.py)` → multi-fit (command/projected/link), isolamento del batch,
   `Thermodynamics` di heat.py e getter dei grafici importati headless.
