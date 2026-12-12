@@ -21,6 +21,8 @@ type ComputeFitOptions struct {
 	SpoolPercent              *float64
 	DisintegratorSpoolPercent *float64
 	SystemEffectTypeID        *int
+	// CommandLinks: link di comando generici (la "lista burst" di pyfa), applicati dopo i fit comando.
+	CommandLinks []types.CommandLink
 	// BuildProjectionReport e' buildProjectionReport (effects/ewar.ts): iniettato da fitengine perche'
 	// internal/effects dipende da internal/engine (niente cicli).
 	BuildProjectionReport func(source *ItemState, ctx *FitContext) ProjectedEffectReport
@@ -70,6 +72,8 @@ type FitState struct {
 	Boosters          []*ItemState
 	Subsystems        []*ItemState
 	ProjectionReports []ProjectedEffectReport
+	// CommandBonuses: i buff di comando applicati (derived.commandBonuses).
+	CommandBonuses []types.CommandBonus
 }
 
 func hasCharge(id *int) bool { return id != nil && *id != 0 }
@@ -290,7 +294,7 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	// (overloadSelf*, applicati sopra con lo stacking pyfa); riapplicarli qui li raddoppiava.
 	// Command burst prima dei prop mod: pyfa applica i command boost a fine runTime 'normal', AB/MWD sono
 	// 'late' e leggono speedFactor gia' modificato (Rapid Deployment).
-	ApplyLegacyCommandBursts(ctx)
+	commandBonuses := ApplyLegacyCommandBursts(ctx, nil, opts.CommandLinks)
 	ApplyLegacyPropMods(ctx)
 	ApplyLegacyEntosisLink(ctx)
 	ApplyLegacyCapitalEhe(ctx)
@@ -384,7 +388,7 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	return &FitState{
 		Fit: fit, Ctx: ctx, Ship: ship, Character: character, Mode: mode, Modules: modules, Drones: drones,
 		Fighters: fighters, Implants: implants, Boosters: boosters, Subsystems: subsystems,
-		ProjectionReports: projectionReports,
+		ProjectionReports: projectionReports, CommandBonuses: commandBonuses,
 	}, nil
 }
 

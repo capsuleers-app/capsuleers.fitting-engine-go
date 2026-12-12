@@ -1401,22 +1401,42 @@ func operationByDbuffName(name string) (types.ModifierOperation, bool) {
 	return "", false
 }
 
-// commandBonus e' una voce di Fit.commandBonuses di pyfa: valore del buff e modulo che lo porta.
+// commandBonus e' una voce di Fit.commandBonuses di pyfa: valore del buff e chi lo porta (provenienza per
+// derived.commandBonuses e attribuzione dell'affliction).
 type commandBonus struct {
-	value float64
-	mod   *ItemState
+	value    float64
+	kind     string // LOCAL | LINK | FIT
+	index    int    // indice in commandLinks / commandFits; -1 per LOCAL
+	sourceID string
+	affKind  string
+	affID    string
 }
 
-// ApplyLegacyCommandBursts: Command Burst (Warfare Link) attivi e caricati con una carica che porta i buff,
-// applicati anche alla nave che li monta (come in gioco). Porto di Fit.addCommandBonus +
-// __runCommandBoosts di pyfa: UNA voce per warfareBuffID su tutto il fit, sostituita solo da un |valore|
-// strettamente maggiore (a parita' resta la prima), quindi due burst con la stessa carica non si sommano.
-// Va chiamato PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine
-// runTime 'normal' e gli effetti AB/MWD (6730/6731) sono runTime 'late', quindi Rapid Deployment
-// (speedFactor) entra nella velocita' massima.
-func ApplyLegacyCommandBursts(ctx *FitContext) {
-	bonuses := omap.New[float64, commandBonus]()
-	for _, mod := range ctx.Modules {
+// commandBonusMap e' Fit.commandBonuses + Fit.addCommandBonus: UNA voce per warfareBuffID, sostituita solo da
+// un |valore| strettamente maggiore (a parita' resta la prima inserita).
+type commandBonusMap struct {
+	m *omap.Map[float64, commandBonus]
+}
+
+func (c commandBonusMap) add(buffID float64, b commandBonus) {
+	if prev, ok := c.m.Get(buffID); !ok || math.Abs(prev.value) < math.Abs(b.value) {
+		c.m.Set(buffID, b)
+	}
+}
+
+// BurstSource e' un burst di comando ATTIVO e caricato: il modulo e i suoi (warfareBuffID, valore), letti
+// come gli effetti 6732-6736 di pyfa (ID dalla carica, valore dal modulo).
+type BurstSource struct {
+	Mod    *ItemState
+	BuffID float64
+	Value  float64
+}
+
+// CollectBursts: i buff dei command burst attivi e caricati di una lista di moduli, nell'ordine dei moduli
+// e degli attributi warfareBuffN (quello in cui pyfa chiama addCommandBonus).
+func CollectBursts(modules []*ItemState) []BurstSource {
+	var out []BurstSource
+	for _, mod := range modules {
 		if !activeOrOverload(mod) {
 			continue
 		}
@@ -1444,19 +1464,73 @@ func ApplyLegacyCommandBursts(ctx *FitContext) {
 			if value == 0 {
 				continue
 			}
-			if prev, ok := bonuses.Get(buffID); !ok || math.Abs(prev.value) < math.Abs(value) {
-				bonuses.Set(buffID, commandBonus{value: value, mod: mod})
-			}
+			out = append(out, BurstSource{Mod: mod, BuffID: buffID, Value: value})
 		}
 	}
-	for i := 0; i < bonuses.Len(); i++ {
-		buffID, b := bonuses.At(i)
-		applyCommandBuff(buffID, b.value, b.mod, ctx)
+	return out
+}
+
+// CommandFitBursts: i burst di un fit comando (commandFits[Index]) gia' calcolato con le sue skill.
+type CommandFitBursts struct {
+	Index  int
+	Bursts []BurstSource
+}
+
+// ApplyLegacyCommandBursts: buff di comando sul fit, porto di Fit.addCommandBonus + __applyCommandLinks +
+// __runCommandBoosts di pyfa. Ordine di inserimento come pyfa: (1) i fit comando attivi (calcolati prima,
+// CalcType.COMMAND), (2) i link generici attivi, (3) i burst locali (Command Burst attivi e caricati,
+// applicati anche alla nave che li monta, come in gioco). Due burst con la stessa carica non si sommano.
+// Va chiamato PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine runTime 'normal' e gli
+// effetti AB/MWD (6730/6731) sono runTime 'late', quindi Rapid Deployment (speedFactor) entra nella
+// velocita' massima. Restituisce i buff applicati (derived.commandBonuses).
+func ApplyLegacyCommandBursts(ctx *FitContext, fits []CommandFitBursts, links []types.CommandLink) []types.CommandBonus {
+	bonuses := commandBonusMap{omap.New[float64, commandBonus]()}
+	for _, f := range fits {
+		for _, b := range f.Bursts {
+			bonuses.add(b.BuffID, commandBonus{value: b.Value, kind: "FIT", index: f.Index, sourceID: b.Mod.ID,
+				affKind: "fleet", affID: "fit:" + strconv.Itoa(f.Index) + ":" + b.Mod.ID})
+		}
 	}
+	for i := range links {
+		link := &links[i]
+		if !link.Active {
+			continue
+		}
+		def, ok := commandLinkDef(link.LinkType)
+		if !ok {
+			continue // pyfa: "Unknown command link type", nessun buff
+		}
+		multiplier := CommandLinkMultiplier(link.Strength, link.Mindlink)
+		for _, buffID := range def {
+			base, ok := warfareLinkBaseValue(buffID)
+			if !ok {
+				continue
+			}
+			bonuses.add(float64(buffID), commandBonus{value: base * multiplier, kind: "LINK", index: i,
+				sourceID: link.LinkType, affKind: "fleet", affID: "link:" + strconv.Itoa(i)})
+		}
+	}
+	for _, b := range CollectBursts(ctx.Modules) {
+		bonuses.add(b.BuffID, commandBonus{value: b.Value, kind: "LOCAL", index: -1, sourceID: b.Mod.ID,
+			affKind: "module", affID: b.Mod.ID})
+	}
+	applied := []types.CommandBonus{}
+	for i := 0; i < bonuses.m.Len(); i++ {
+		buffID, b := bonuses.m.At(i)
+		applyCommandBuff(buffID, b.value, b.affKind, b.affID, ctx)
+		var idx *int
+		if b.index >= 0 {
+			v := b.index
+			idx = &v
+		}
+		applied = append(applied, types.CommandBonus{WarfareBuffID: int(buffID), Value: b.value,
+			SourceKind: b.kind, SourceIndex: idx, SourceID: b.sourceID})
+	}
+	return applied
 }
 
 // applyCommandBuff applica un buff di comando (dbuff collection) a nave, moduli, droni e fighter.
-func applyCommandBuff(buffID float64, value float64, sourceMod *ItemState, ctx *FitContext) {
+func applyCommandBuff(buffID float64, value float64, affKind, affID string, ctx *FitContext) {
 	// buffID e' un numero JS usato come chiave di Map: un non-intero non trova nulla.
 	if buffID != math.Trunc(buffID) || math.IsInf(buffID, 0) {
 		return
@@ -1474,7 +1548,7 @@ func applyCommandBuff(buffID float64, value float64, sourceMod *ItemState, ctx *
 		scaledValue = value / 100
 	}
 	affliction := func(operation types.ModifierOperation, attrID int) types.ModifierAffliction {
-		return aff("module", sourceMod.ID, operation, scaledValue, defGroup(attrID))
+		return aff(affKind, affID, operation, scaledValue, defGroup(attrID))
 	}
 
 	for _, mi := range dbuff.ItemModifiers {

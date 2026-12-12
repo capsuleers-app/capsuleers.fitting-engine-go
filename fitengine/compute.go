@@ -27,7 +27,15 @@ type (
 	ProjectedSource       = types.ProjectedSource
 	ProjectedEffectReport = types.ProjectedEffectReport
 	WeaponContribution    = types.WeaponContribution
+	CommandLink           = types.CommandLink
+	CommandBonus          = types.CommandBonus
 )
+
+// CommandLinkTypes: i linkType accettati da CommandLinks (chiavi di COMMAND_LINK_DEFS di pyfa, nel suo ordine).
+var CommandLinkTypes = engine.CommandLinkTypes
+
+// CommandLinkMultiplier e' getLinkMultiplier di pyfa (forza del link 0..5, mindlink).
+var CommandLinkMultiplier = engine.CommandLinkMultiplier
 
 // ModuleComputed, DroneComputed, FighterComputed (types.ts).
 type ModuleComputed struct {
@@ -89,6 +97,8 @@ type DerivedStats struct {
 	RemoteReps      types.OutgoingRemoteReps
 	Mining          types.MiningStats
 	Bombing         types.BombingStats
+	// CommandBonuses: buff di comando applicati al fit (fit comando, link generici, burst locali).
+	CommandBonuses []types.CommandBonus
 }
 
 type ComputedFit struct {
@@ -141,6 +151,10 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	derivedStats.RemoteReps = derived.RemoteRepsTotals(st.Ctx, fit, spool)
 	derivedStats.Mining = derived.MiningTotals(st.Ctx, fit)
 	derivedStats.Bombing = derived.ComputeBombing(st.Ctx.Ship, dataset, opts.SystemEffectTypeID)
+	derivedStats.CommandBonuses = st.CommandBonuses
+	if derivedStats.CommandBonuses == nil {
+		derivedStats.CommandBonuses = []types.CommandBonus{}
+	}
 	// DPS per stack di droni = la sua riga DRONE del breakdown (pyfa Drone.getDps, droni attivi).
 	for _, b := range derivedStats.Offense.Breakdown {
 		if dr := drones.Ptr(b.SourceID); b.Kind == "DRONE" && dr != nil && dr.TypeID == b.TypeID {

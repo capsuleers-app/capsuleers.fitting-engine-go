@@ -444,6 +444,17 @@ type ProjectedSource struct {
 	ProjectionRange *float64
 }
 
+// CommandLink: link di comando generico (la "lista burst" di pyfa, eos/saveddata/commandLink.py): un
+// tipo di link (chiave di COMMAND_LINK_DEFS), la forza del bonus di scafo del booster in %/livello (0..5),
+// il mindlink e l'interruttore. Nessun fit del booster: i valori sono quelli di pyfa (skill al massimo,
+// burst T2).
+type CommandLink struct {
+	LinkType string
+	Strength float64
+	Mindlink bool
+	Active   bool
+}
+
 // TargetProfile (types.ts).
 type TargetProfile struct {
 	ID              *string

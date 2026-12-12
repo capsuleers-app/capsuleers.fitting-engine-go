@@ -122,6 +122,19 @@ type ProjectedEffectReport struct {
 	Summary   string
 }
 
+// CommandBonus: un buff di comando applicato al fit (Fit.commandBonuses di pyfa dopo addCommandBonus: una
+// voce per warfareBuffID, vince il |valore| maggiore, a parita' il primo inserito). SourceKind: "FIT" (un
+// modulo di commandFits[SourceIndex], SourceID = id del modulo nel fit del booster), "LINK"
+// (commandLinks[SourceIndex], SourceID = linkType), "LOCAL" (un burst del fit, SourceIndex nil,
+// SourceID = id del modulo). Ordine = ordine di inserimento di pyfa (fit comando, link, burst locali).
+type CommandBonus struct {
+	WarfareBuffID int
+	Value         float64
+	SourceKind    string
+	SourceIndex   *int `encode:"null"`
+	SourceID      string
+}
+
 // RemoteRepRates: riparazione remota in uscita al secondo (HP/s; capacitore in GJ/s), RRTypes di pyfa.
 type RemoteRepRates struct{ Shield, Armor, Hull, Capacitor float64 }
 

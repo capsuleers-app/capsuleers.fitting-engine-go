@@ -247,6 +247,8 @@ type fitSpec struct {
 	SystemEffectTypeID *int
 	// SpoolPercent: spool dei riparatori remoti (0..1), a entrambi gli engine; nil = default (1).
 	SpoolPercent *float64
+	// CommandLinks: link generici (engine; all'oracolo vanno verbatim in oracleExtra).
+	CommandLinks []types.CommandLink
 	oracleExtra  map[string]json.RawMessage
 	extraTypes   []int
 }
