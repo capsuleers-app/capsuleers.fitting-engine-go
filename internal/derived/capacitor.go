@@ -185,7 +185,9 @@ func drainEntryFromEffect(effect *types.SdeEffect, mod *engine.ItemState) *drain
 	if baseCycleMs <= 0 {
 		return nil
 	}
-	cycleMs := jsmath.Round(baseCycleMs + mod.GetFinal(attrReactivationMs, 0))
+	// int(fullCycleTime) di pyfa (fit.py __generateDrain): troncamento, non arrotondamento (blaster con
+	// ROF 1756,78 ms -> 1756, non 1757; lo ha mostrato il grafico del capacitore).
+	cycleMs := math.Trunc(baseCycleMs + mod.GetFinal(attrReactivationMs, 0))
 	return &drainEntry{cycleMs: cycleMs, capNeed: discharge, clipSize: 0, reloadMs: 0, isInjector: false, disableStagger: hasTurretHardpoint(mod.Type)}
 }
 
@@ -211,7 +213,7 @@ func boosterDrainEntry(mod *engine.ItemState) *drainEntry {
 	}
 	capNeed := mod.GetFinal(attrCapacitorNeed, 0)
 	inject := charge.GetFinal(attrCapacitorBonus, 0)
-	cycleMs := jsmath.Round(mod.GetFinal(attrDurationMs, 0))
+	cycleMs := math.Trunc(mod.GetFinal(attrDurationMs, 0)) // int(fullCycleTime) di pyfa
 	if cycleMs <= 0 {
 		return nil
 	}
