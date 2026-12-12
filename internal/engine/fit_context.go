@@ -314,8 +314,13 @@ func (c *FitContext) itemsInLocation(root *ItemState) []*ItemState {
 }
 
 // ItemRequiresSkill: l'item dichiara skillID fra i prerequisiti?
+// Un requisito a livello 0 non conta: pyfa legge requiredskillsfortypes di CCP, che lo omette (oggi solo
+// Citizen Miner, senza bonus di skill e di scafo in pyfa).
 func ItemRequiresSkill(item *ItemState, skillID int) bool {
 	for _, pair := range RequiredSkillPairs {
+		if lvl, ok := item.GetBase(pair[1]); ok && lvl == 0 {
+			continue
+		}
 		if b, ok := item.GetBase(pair[0]); ok && b == float64(skillID) {
 			return true
 		}

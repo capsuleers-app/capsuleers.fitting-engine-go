@@ -40,6 +40,9 @@ type ModuleComputed struct {
 	EffectivePower float64
 	// RemoteReps: riparazione remota in uscita al secondo (nil se il modulo non e' un riparatore remoto).
 	RemoteReps *types.RemoteRepRates `encode:"null"`
+	// MiningYield / MiningDrain: resa e consumo in m³/s (0 se il modulo non estrae o non e' attivo).
+	MiningYield float64
+	MiningDrain float64
 }
 
 type DroneComputed struct {
@@ -84,6 +87,8 @@ type DerivedStats struct {
 	Structure       *types.StructureMeta `encode:"null"`
 	ModuleSnapshots *omap.Map[string, ModuleAttrSnapshot]
 	RemoteReps      types.OutgoingRemoteReps
+	Mining          types.MiningStats
+	Bombing         types.BombingStats
 }
 
 type ComputedFit struct {
@@ -114,10 +119,11 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 		if !ok {
 			slot = types.SlotLO
 		}
+		miningYield, miningDrain := derived.ModuleMining(m, dataset)
 		modules.Set(m.ID, ModuleComputed{
 			FitModuleID: m.ID, TypeID: m.TypeID, SlotType: slot, State: m.State, Attributes: engine.SnapshotMap(m),
 			EffectiveCpu: m.GetFinal(engine.AttrCpuUsed, 0), EffectivePower: m.GetFinal(engine.AttrPowerUsed, 0),
-			RemoteReps: derived.ModuleRemoteReps(m, dataset, spool),
+			RemoteReps: derived.ModuleRemoteReps(m, dataset, spool), MiningYield: miningYield, MiningDrain: miningDrain,
 		})
 	}
 	drones := omap.New[string, DroneComputed]()
@@ -133,6 +139,8 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	ship := engine.SnapshotMap(st.Ship)
 	derivedStats := deriveStats(st.Ctx, dataset, opts.DamageProfile, fit, st.ProjectionReports)
 	derivedStats.RemoteReps = derived.RemoteRepsTotals(st.Ctx, fit, spool)
+	derivedStats.Mining = derived.MiningTotals(st.Ctx, fit)
+	derivedStats.Bombing = derived.ComputeBombing(st.Ctx.Ship, dataset, opts.SystemEffectTypeID)
 	// DPS per stack di droni = la sua riga DRONE del breakdown (pyfa Drone.getDps, droni attivi).
 	for _, b := range derivedStats.Offense.Breakdown {
 		if dr := drones.Ptr(b.SourceID); b.Kind == "DRONE" && dr != nil && dr.TypeID == b.TypeID {

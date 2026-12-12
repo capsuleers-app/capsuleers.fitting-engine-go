@@ -325,7 +325,7 @@ var reactiveHardenerLayers = []struct {
 
 var subsystemSlotBonusMap = [][2]int{{1368, 102}, {1369, 101}, {1374, 14}, {1375, 13}, {1376, 12}}
 
-var legacyHandledHardcodedEffectsEntries = []int{6658}
+var legacyHandledHardcodedEffectsEntries = []int{6658, 5030}
 var legacyHandledHardcodedEffects = newIntSet(legacyHandledHardcodedEffectsEntries)
 
 var SecStatusScaledEffectIdsEntries = []int{6871, 12165, 12181, 12185, 12202}

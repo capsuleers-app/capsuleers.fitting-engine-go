@@ -131,3 +131,17 @@ type OutgoingRemoteReps struct {
 	Shield, Armor, Hull, Capacitor float64
 	ArmorPreSpool, ArmorFullSpool  float64
 }
+
+// MiningStats: resa (yield) e consumo dell'asteroide (drain, yield + scarto) in m³/s, Fit.calculatemining
+// di pyfa: moduli (miner), droni e totale. Minerale, gas e ghiaccio insieme, come pyfa.
+type MiningStats struct {
+	MinerYield, MinerDrain float64
+	DroneYield, DroneDrain float64
+	TotalYield, TotalDrain float64
+}
+
+// BombingStats: bombe necessarie per distruggere il fit (EHP puro del tipo di danno / danno applicato
+// della bomba), indice = livello di Covert Ops 0..5 (vista "Bombing" di pyfa, senza il ceil a 0,1).
+type BombingStats struct {
+	Em, Thermal, Kinetic, Explosive []float64
+}

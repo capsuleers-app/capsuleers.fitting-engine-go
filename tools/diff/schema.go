@@ -128,7 +128,53 @@ func oursToSchema(c *fitengine.ComputedFit) *flat {
 		f.set("targeting.droneControlRange", nil)
 	}
 	remoteRepsToSchema(f, c)
+	miningToSchema(f, c)
+	bombingToSchema(f, c)
 	return f
+}
+
+// miningToSchema: pyfa Fit.calculatemining (m³/s) and, summed per type, modules[id].miningYield/Drain of
+// the modules that mine.
+func miningToSchema(f *flat, c *fitengine.ComputedFit) {
+	m := c.Derived.Mining
+	f.set("mining.minerYield", m.MinerYield)
+	f.set("mining.minerDrain", m.MinerDrain)
+	f.set("mining.droneYield", m.DroneYield)
+	f.set("mining.droneDrain", m.DroneDrain)
+	f.set("mining.totalYield", m.TotalYield)
+	f.set("mining.totalDrain", m.TotalDrain)
+	for i := 0; i < c.Modules.Len(); i++ {
+		_, mod := c.Modules.At(i)
+		if mod.MiningYield == 0 && mod.MiningDrain == 0 {
+			continue
+		}
+		for _, kv := range []struct {
+			k string
+			v float64
+		}{{"mining.moduleYieldByType.", mod.MiningYield}, {"mining.moduleDrainByType.", mod.MiningDrain}} {
+			k := kv.k + itoa(mod.TypeID)
+			prev, _ := f.vals[k].(float64)
+			f.set(k, prev+kv.v)
+		}
+	}
+}
+
+// bombingToSchema: bombs to kill the fit per damage type and Covert Ops level (pyfa's Bombing view,
+// without its ceil to 0.1).
+func bombingToSchema(f *flat, c *fitengine.ComputedFit) {
+	b := c.Derived.Bombing
+	for _, col := range []struct {
+		k string
+		v []float64
+	}{{"em", b.Em}, {"thermal", b.Thermal}, {"kinetic", b.Kinetic}, {"explosive", b.Explosive}} {
+		for i, v := range col.v {
+			if math.IsInf(v, 0) || math.IsNaN(v) {
+				f.set("bombing."+col.k+"."+itoa(i), nil) // JSON null, like the oracle's ZeroDivisionError
+				continue
+			}
+			f.set("bombing."+col.k+"."+itoa(i), v)
+		}
+	}
 }
 
 // remoteRepsToSchema: outgoing remote reps (pyfa Fit.getRemoteReps at the scenario's spool, 0 and 1) and,

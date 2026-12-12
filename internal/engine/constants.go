@@ -381,6 +381,10 @@ var LegacyEffectIDs = []LegacyEffectEntry{
 	{3774, nil, "modifierEngine::applyLegacySubsystemSlots (marker)"},
 	{12174, nil, "derived/offense::breacherContributionFor"},
 	{12126, nil, "modifierEngine::applyLegacyMjdSigBloom (Frigate MJD)"},
+	{17, nil, "modifierEngine::applyLegacyMiningDrone + derived/mining (drone yield)"},
+	{5030, nil, "modifierEngine::applyLegacyRookieMiningDrone (drone miningAmount, not char 428)"},
+	{67, nil, "derived/mining::moduleMining (miningAmount / cycle; reloadTime 1 s only with factorReload)"},
+	{2726, nil, "derived/mining::moduleMining (gas cloud scoops, no pyfa handler)"},
 }
 
 // OUT_OF_SCOPE_EFFECT_IDS (ordinata come nel TS).
@@ -406,9 +410,6 @@ var OutOfScopeEffectIDs = []LegacyEffectEntry{
 	{127, nil, "OUT-OF-SCOPE :: torpedoLaunching (charge marker; launchers use 101/9)"},
 	{104, nil, "OUT-OF-SCOPE :: fofMissileLaunching (charge marker; launchers use 101)"},
 	{2971, nil, "OUT-OF-SCOPE :: bombLaunching (bomb charge marker; launchers use 101)"},
-	{17, nil, "OUT-OF-SCOPE :: mining (yield only; reach back if mining UI lands)"},
-	{67, nil, "OUT-OF-SCOPE :: miningLaser (yield only)"},
-	{2726, nil, "OUT-OF-SCOPE :: miningClouds (yield only)"},
 	{6687, nil, "OUT-OF-SCOPE :: npcEntityRemoteArmorRepairer"},
 	{6688, nil, "OUT-OF-SCOPE :: npcEntityRemoteShieldBooster"},
 	{6689, nil, "OUT-OF-SCOPE :: npcEntityRemoteHullRepairer"},

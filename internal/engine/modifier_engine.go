@@ -1296,6 +1296,59 @@ func ApplyLegacyMutadaptiveSpool(ctx *FitContext, spoolPercent float64) {
 	}
 }
 
+// miningDroneEffectID: effetto 17 `mining` dei droni minatori (modifierInfo vuoto nell'SDE).
+const (
+	miningDroneEffectID          = 17
+	attrMiningAmount             = 77
+	attrMiningDroneAmountPercent = 428
+)
+
+// Effetto 5030 shipBonusMiningDroneAmountPercentRookie (Velator, Gnosis, ...): nell'SDE alza il
+// miningDroneAmountPercent del personaggio, in pyfa e' un boost diretto al miningAmount dei droni che
+// richiedono Mining Drone Operation (filteredItemBoost, senza stacking).
+const (
+	rookieMiningDroneEffectID = 5030
+	attrRookieDroneBonus      = 1831
+	skillMiningDroneOperation = 3438
+)
+
+// ApplyLegacyRookieMiningDrone: pyfa Effect5030.
+func ApplyLegacyRookieMiningDrone(ctx *FitContext) {
+	if !ctx.Ship.EffectIDs.Has(rookieMiningDroneEffectID) {
+		return
+	}
+	bonus := ctx.Ship.GetFinal(attrRookieDroneBonus, 0)
+	if bonus == 0 {
+		return
+	}
+	for _, d := range ctx.Drones {
+		if ItemRequiresSkill(d, skillMiningDroneOperation) {
+			d.AddAffliction(attrMiningAmount, aff("ship", ctx.Ship.ID, types.OpPostPercent, bonus/100, nil), 0)
+		}
+	}
+}
+
+// ApplyLegacyMiningDrone: pyfa Effect17, miningAmount del drone x miningDroneAmountPercent/100 (passivo;
+// nulla se l'attributo vale 0). Letture eager: dopo tutto cio' che tocca miningDroneAmountPercent. Assente =
+// default SDE (100): oggi nessun modificatore lo raggiunge sui droni (la skill Drone Interfacing nell'SDE
+// agisce direttamente su miningAmount), quindi il moltiplicatore vale 1.
+func ApplyLegacyMiningDrone(ctx *FitContext) {
+	def := 0.0
+	if a, ok := ctx.Dataset.Attributes.Get(attrMiningDroneAmountPercent); ok {
+		def = a.DefaultValue
+	}
+	for _, d := range ctx.Drones {
+		if !d.EffectIDs.Has(miningDroneEffectID) {
+			continue
+		}
+		pct := d.GetFinal(attrMiningDroneAmountPercent, def)
+		if pct == 0 || pct == 100 {
+			continue
+		}
+		d.AddAffliction(attrMiningAmount, aff("drone", d.ID, types.OpPostMul, pct/100, nil), 0)
+	}
+}
+
 // ApplyLegacyDoomsdaySelfEffects: effetti su se' stessi dei doomsday (velocita', stato warp).
 func ApplyLegacyDoomsdaySelfEffects(ctx *FitContext) {
 	for _, mod := range ctx.Modules {

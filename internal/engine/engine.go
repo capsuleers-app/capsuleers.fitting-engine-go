@@ -300,6 +300,8 @@ func ApplyModifiers(fit *types.Fit, dataset *types.FittingDataset, opts *Compute
 	ApplyLegacyDoomsdaySelfEffects(ctx)
 	ApplyLegacyBastion(ctx)
 	ApplyLegacyMutadaptiveSpool(ctx, spool)
+	ApplyLegacyRookieMiningDrone(ctx)
+	ApplyLegacyMiningDrone(ctx)
 	ApplyLegacyDisintegratorSpool(ctx, disintegratorSpool)
 	ApplyLegacyFighterAbilities(ctx)
 	ApplyLegacyRAH(ctx, opts.DamageProfile)

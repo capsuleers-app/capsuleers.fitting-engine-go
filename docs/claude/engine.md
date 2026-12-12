@@ -44,6 +44,11 @@ GPL-3.0-or-later, derivato dichiarato di pyfa `eos` (porting diretto ammesso).
   2797/2796, non il gestore legacy `ApplyLegacyMutadaptiveSpool`, che legge 2767 ed e' inerte), attributo
   assente = default SDE (`attrOr`). Modificatori Location* sulla nave: droni/fighter solo per gli effetti che
   pyfa estende a loro (`locationTargets`), come `fit.modules.filtered*`.
+- `derived/mining.go`: resa mineraria m³/s (pyfa __calculateMining/Fit.calculatemining): yield, drain = yield
+  x (1 + scarto), critico solo sui moduli; droni = tutto lo stack se almeno uno attivo. Gestori legacy
+  `ApplyLegacyMiningDrone` (effetto 17, miningAmount x 428/100) e `ApplyLegacyRookieMiningDrone` (5030: in
+  pyfa boost al miningAmount dei droni, nell'SDE all'attributo 428 del personaggio). `derived/bombing.go`:
+  vista Bombing di pyfa (codice GUI), bombe per tipo di danno e Covert Ops 0..5, beacon Red Giant.
 - `engine/constants.go` (`LegacyEffectIDs`, `OutOfScopeEffectIDs`, attributi, categorie), `fit_context.go`,
   `item_state.go`, `modified_attribute.go`, `stacking.go`; `effects/` (weapon, ewar).
 - `jsmath` (semantica JS dove Go differisce), `omap` (Map/Set con ordine di inserimento), `types`.
