@@ -316,6 +316,7 @@ var LegacyEffectIDs = []LegacyEffectEntry{
 	{4491, nil, "modifierEngine::applyLegacyDoomsdaySelfEffects (legacy DD)"},
 	{4492, nil, "modifierEngine::applyLegacyDoomsdaySelfEffects (legacy DD)"},
 	{4928, nil, "modifierEngine::applyLegacyRAH"},
+	{13096, nil, "modifierEngine::applyLegacyRAH (shield)"},
 	{4936, nil, "derived/tank::SHIELD_BOOSTING_FUELED"},
 	{4921, nil, "modifierEngine::applyLegacyMjdSigBloom (Battleship MJD)"},
 	{5275, nil, "derived/tank::ARMOR_REPAIR_FUELED"},

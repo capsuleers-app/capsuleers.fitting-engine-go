@@ -15,14 +15,17 @@ Dettagli harness: `test/diff/README.md`.
 > **INVARIANTE: mai regredire 662/0 per far passare l'harness, mai allargare known-diffs.** Modifiche
 > all'engine: girare entrambe le suite; un fix che risolve un diff accettato ne cancella la voce.
 
-Misura (SDE 3720952, pin b79cd90 = pyfa master al 2026-11-19), identica a `npm run diff -- --source=all`:
-4497/4503 fit uguali, 0 diff inattesi, 6 fit saltati per deriva SDE (exit 1, come sempre con deriva). Causa radice unica, pin/SDE e non engine: nella SDE 3720952 CCP ha
-rinominato il tipo 97955 in "Compact Imperial Navy Stasis Webifier" portandone la CPU da 25 a 16 e ha
-creato il nuovo 98845 "Imperial Navy Stasis Webifier" (CPU 25). La staticdata del pyfa pinnato ha ancora
-97955 a 25 CPU e non conosce 98845: prima dava 4 `fitting.cpuUsed` a −9 esatti (Vexor Navy Issue,
-Lachesis, Osprey, Scythe Fleet Issue `mixed`), ora dichiarati come deriva di attributi (97955: cpu,
-maxRange, speedFactor), più 2 fit con 98845 assente. pyfa master coincide col pin: si risolve quando pyfa
-aggiorna la staticdata e pyfa-pin-bump segue eve-fit-engine. Non va in known-diffs.
+Misura (SDE 3820848, pin 42df937 = pyfa master al 2026-12-12, staticdata client 3798390), identica a
+`npm run diff -- --source=all`: 4537/4538 fit uguali, 0 diff inattesi, known-diffs vuoto, 1 fit saltato per
+deriva SDE (exit 1, come sempre con deriva). Il 97955/98845 dello scorso pin è risolto (pyfa ha aggiornato la
+staticdata). Il fit saltato è di nuovo ritardo della staticdata di pyfa: CCP ha aggiunto
+`rigSetTrueSanshaModule` (6373) al 98828 True Sansha Large Shield Extender dopo lo snapshot di pyfa (Bustard
+`mixed`); si risolve al prossimo aggiornamento di pyfa, non va in known-diffs. Misura fatta copiando in
+`data/` il bundle 3820848 del TS e ripristinando poi `data/` (che arriva solo da npm via syncdata).
+Lo stesso pin porta il Reactive Shield Hardener (effetto 13096, True Sansha 98817): in pyfa armor (4928) e
+shield passano da un solo helper, `eos/utils/reactiveHardener.py`, portato in `ApplyLegacyRAH` sui due strati
+con il suo `round(avg, 3)` (pyRound3). Nessun fit dei corpus monta 98817: verificato a parte su 42 fit
+(6 scafi × 7 combinazioni con DCU, hardener, due RSH, offline, RAH), uguali a pyfa a 1e-4 in entrambi i repo.
 
 ## Deriva SDE (identica nei due repo)
 Un fit è saltato e dichiarato sotto `=== ORACLE SDE DRIFT` (non UNEXPECTED) se usa un tipo che il pyfa
@@ -55,11 +58,13 @@ rigenera, gate, ricalibra; commit solo senza voci da classificare, altrimenti PR
 
 ## Generatore stacking (`tools/stacking`)
 Porto riga per riga di `scripts/build-stacking-registry.mjs`: analizza `.pyfa/eos/effects.py` (chiamate
-`boostItemAttr`/`filtered*` con `stackingPenalties`, `penaltyGroup`, contesti esenti), mappa i nomi su ID
+`boostItemAttr`/`filtered*` con `stackingPenalties`, `penaltyGroup`, contesti esenti; un handler che chiama
+un helper importato da effects.py, `from eos.X import f`, è analizzato col corpo dell'helper in coda: da pyfa
+42df937 i due hardener reattivi 4928/13096 sono solo `applyReactiveHardener(...)`), mappa i nomi su ID
 con la SDE grezza (`.sde-src/dogmaAttributes.jsonl` + `dogmaEffects.jsonl`, da `-fetch-sde`), scrive JSON
 + Go. All'estrazione riproduce byte per byte il JSON del TS da pyfa b79cd90. `-check` (con pyfa) in
-`diff-parity`, `-check -from-json` (senza pyfa) in `ci.yml`. Le 5 segnalazioni "handler drift" stampate
-sono note (una ha l'override 6001).
+`diff-parity`, `-check -from-json` (senza pyfa) in `ci.yml`. Le 2 segnalazioni "handler drift" stampate
+(5998→70, 6581→64) sono note; 5998 ha l'override 6001.
 
 ## Note operative
 - `.pyfa/` si costruisce con fetch `--depth 1` del solo commit (~450 MB con venv ed eve.db); SQLAlchemy
