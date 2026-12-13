@@ -17,5 +17,8 @@ grep -q 'Summary: 662 passed, 0 failed.' <<<"$parity" || { echo "[gate] fixture 
 ext="$(go test ./tools/diff -run TestParityExt -count=1 -v)"
 printf '%s\n' "$ext" | grep 'Summary ext:'
 grep -Eq 'Summary ext: [1-9][0-9]* passed, 0 failed\.' <<<"$ext" || { echo "[gate] parity-ext is not N/0"; exit 1; }
+graphs="$(go test ./tools/diff -run TestParityGraphs -count=1 -v)"
+printf '%s\n' "$graphs" | grep 'Summary ext-graphs:'
+grep -Eq 'Summary ext-graphs: [1-9][0-9]* passed, 0 failed, [0-9]+ pending-data\.' <<<"$graphs" || { echo "[gate] graph parity is not N/0"; exit 1; }
 go run ./tools/syncdata -check
 echo "[gate] green ($(tr -d '[:space:]' < VERSION))"

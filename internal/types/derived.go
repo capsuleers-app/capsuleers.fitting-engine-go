@@ -170,3 +170,17 @@ type MiningStats struct {
 type BombingStats struct {
 	Em, Thermal, Kinetic, Explosive []float64
 }
+
+// HeatStats: il primo modulo surriscaldato a bruciare (minimo di heatBurnoutSeconds; a parita' il primo
+// in ordine di fit). nil se nessun modulo surriscaldato ha una stima.
+type HeatStats struct {
+	FirstBurnoutModuleID *string  `encode:"null"`
+	FirstBurnoutSeconds  *float64 `encode:"null"`
+}
+
+// ReactiveHardenerState: resistenze (frazioni 0..1) con cui un hardener reattivo resta: la media del ciclo
+// di adattamento, la distribuzione a mano (Manual) o, se non adatta (spento, nessun profilo), le sue.
+type ReactiveHardenerState struct {
+	Em, Thermal, Kinetic, Explosive float64
+	Manual                          bool
+}

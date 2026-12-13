@@ -60,6 +60,11 @@ type ItemState struct {
 	// ProjectedFrom: "fit:<i>" se l'item appartiene a projectedFits[i] (afflictions 'projected'
 	// "fit:<i>:<id>"); vuoto per gli item del fit e per i Projected singoli.
 	ProjectedFrom string
+
+	// Hardener reattivi (reactive_hardener.go): distribuzione a mano chiesta dal fit e resistenze con cui
+	// il modulo resta dopo ApplyLegacyRAH.
+	ReactiveResists *types.Resistances
+	Reactive        *types.ReactiveHardenerState
 }
 
 // NewItemState e' il costruttore di ItemState.
@@ -136,6 +141,23 @@ func (s *ItemState) GetFinal(id int, fallback float64) float64 {
 		return fallback
 	}
 	return s.clampToCaps(id, ma.Compute(nil))
+}
+
+// GetFinalExcluding e' getFinal senza le afflictions che skip scarta (calcolo nuovo, la cache resta): cio'
+// che legge un handler pyfa prima che un effetto di runTime successivo sia applicato.
+func (s *ItemState) GetFinalExcluding(id int, skip func(a types.ModifierAffliction) bool, fallback float64) float64 {
+	ma, ok := s.Attrs.Get(id)
+	if !ok {
+		return fallback
+	}
+	tmp := NewModifiedAttribute(ma.AttributeID, ma.Base)
+	for _, a := range ma.Afflictions {
+		if skip(a) {
+			continue
+		}
+		tmp.AddAffliction(a)
+	}
+	return s.clampToCaps(id, tmp.Compute(nil))
 }
 
 // clampToCaps replica `__calculateValue` di pyfa: il tetto/minimo e' un altro
@@ -268,9 +290,11 @@ func MakeModuleState(fm *types.FitModule, t *types.SdeType, chargeType *types.Sd
 	if fm.Mutator != nil {
 		overrides = fm.Mutator.Attributes
 	}
-	return NewItemState(ItemStateInit{
+	st := NewItemState(ItemStateInit{
 		Kind: KindModule, ID: fm.ID, Type: t, State: fm.State, Charge: charge, AttributeOverrides: overrides,
 	})
+	st.ReactiveResists = fm.ReactiveResists
+	return st
 }
 
 func MakeDroneState(fd *types.FitDrone, t *types.SdeType) *ItemState {

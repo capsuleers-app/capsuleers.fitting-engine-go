@@ -531,3 +531,25 @@ func readDamageComponentsFromDrone(drone *engine.ItemState) effects.WeaponDamage
 func scaledDamage(d effects.WeaponDamageComponents, factor float64) types.DamageSplit {
 	return types.DamageSplit{Em: d.Em * factor, Thermal: d.Thermal * factor, Kinetic: d.Kinetic * factor, Explosive: d.Explosive * factor, Total: d.Total * factor}
 }
+
+// WeaponContributionOf: il contributo di un singolo modulo (prima del raggruppamento del breakdown), per
+// i grafici del danno (internal/graphs). nil = il modulo non e' un'arma.
+func WeaponContributionOf(module *engine.ItemState, ctx *engine.FitContext, dataset *types.FittingDataset) *types.WeaponContribution {
+	return weaponContributionFor(module, ctx, dataset)
+}
+
+// DroneContributionOf: il contributo di uno stack di droni con countActive droni attivi.
+func DroneContributionOf(drone *engine.ItemState, countActive float64, ctx *engine.FitContext, dataset *types.FittingDataset) *types.WeaponContribution {
+	return droneContributionFor(drone, countActive, ctx, dataset)
+}
+
+// LegacyReloadMs: il reload che gli effetti di pyfa impostano a mano (module.reloadTime = 1000) quando
+// il modulo non ha l'attributo; 0 altrimenti.
+func LegacyReloadMs(module *engine.ItemState) float64 {
+	for _, eid := range legacyReload1sEffectIDs {
+		if module.EffectIDs.Has(eid) {
+			return 1000
+		}
+	}
+	return 0
+}
