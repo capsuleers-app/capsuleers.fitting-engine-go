@@ -60,6 +60,11 @@ type ItemState struct {
 	// ProjectedFrom: "fit:<i>" se l'item appartiene a projectedFits[i] (afflictions 'projected'
 	// "fit:<i>:<id>"); vuoto per gli item del fit e per i Projected singoli.
 	ProjectedFrom string
+
+	// Hardener reattivi (reactive_hardener.go): distribuzione a mano chiesta dal fit e resistenze con cui
+	// il modulo resta dopo ApplyLegacyRAH.
+	ReactiveResists *types.Resistances
+	Reactive        *types.ReactiveHardenerState
 }
 
 // NewItemState e' il costruttore di ItemState.
@@ -285,9 +290,11 @@ func MakeModuleState(fm *types.FitModule, t *types.SdeType, chargeType *types.Sd
 	if fm.Mutator != nil {
 		overrides = fm.Mutator.Attributes
 	}
-	return NewItemState(ItemStateInit{
+	st := NewItemState(ItemStateInit{
 		Kind: KindModule, ID: fm.ID, Type: t, State: fm.State, Charge: charge, AttributeOverrides: overrides,
 	})
+	st.ReactiveResists = fm.ReactiveResists
+	return st
 }
 
 func MakeDroneState(fd *types.FitDrone, t *types.SdeType) *ItemState {

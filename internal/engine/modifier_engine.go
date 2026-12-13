@@ -2192,12 +2192,10 @@ func pyRound3(x float64) float64 {
 // (effetto 13096, stesso algoritmo sulle risonanze shield): simula il ciclo di adattamento contro il
 // profilo di danno e applica la media delle resistenze del ciclo come PreMul alla nave.
 func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
-	if damageProfile == nil {
-		return
-	}
-	if damageProfile.Em+damageProfile.Thermal+damageProfile.Kinetic+damageProfile.Explosive <= 0 {
-		return
-	}
+	// pyfa guarda prima l'override del modulo, poi il profilo del fit: la distribuzione a mano vale anche
+	// senza profilo (reactive_hardener.go).
+	adapt := damageProfile != nil &&
+		damageProfile.Em+damageProfile.Thermal+damageProfile.Kinetic+damageProfile.Explosive > 0
 	for _, mod := range ctx.Modules {
 		if !activeOrOverload(mod) {
 			continue
@@ -2213,6 +2211,9 @@ func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 			continue
 		}
 		res := reactiveHardenerLayers[layer].resonances
+		if applyManualReactive(ctx, mod, res) || !adapt {
+			continue
+		}
 		ship := ctx.Ship
 
 		// Danno ricevuto per tipo con le resistenze correnti della nave (senza la RAH).
@@ -2322,6 +2323,7 @@ func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 			factor, tgtAttr := p[0], int(p[1])
 			ctx.Ship.AddAffliction(tgtAttr, aff("module", mod.ID, types.OpPreMul, factor, defGroup(tgtAttr)), 0)
 		}
+		mod.Reactive = &types.ReactiveHardenerState{Em: 1 - avg[0], Thermal: 1 - avg[1], Kinetic: 1 - avg[2], Explosive: 1 - avg[3]}
 	}
 }
 
