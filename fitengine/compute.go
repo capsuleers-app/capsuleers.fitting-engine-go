@@ -27,7 +27,18 @@ type (
 	ProjectedSource       = types.ProjectedSource
 	ProjectedEffectReport = types.ProjectedEffectReport
 	WeaponContribution    = types.WeaponContribution
+	CommandLink           = types.CommandLink
+	CommandBonus          = types.CommandBonus
+	CommandFit            = types.CommandFit
+	ProjectedFit          = types.ProjectedFit
+	IncomingRemoteReps    = types.IncomingRemoteReps
 )
+
+// CommandLinkTypes: i linkType accettati da CommandLinks (chiavi di COMMAND_LINK_DEFS di pyfa, nel suo ordine).
+var CommandLinkTypes = engine.CommandLinkTypes
+
+// CommandLinkMultiplier e' getLinkMultiplier di pyfa (forza del link 0..5, mindlink).
+var CommandLinkMultiplier = engine.CommandLinkMultiplier
 
 // ModuleComputed, DroneComputed, FighterComputed (types.ts).
 type ModuleComputed struct {
@@ -40,6 +51,15 @@ type ModuleComputed struct {
 	EffectivePower float64
 	// RemoteReps: riparazione remota in uscita al secondo (nil se il modulo non e' un riparatore remoto).
 	RemoteReps *types.RemoteRepRates `encode:"null"`
+	// MiningYield / MiningDrain: resa e consumo in m³/s (0 se il modulo non estrae o non e' attivo).
+	MiningYield float64
+	MiningDrain float64
+	// HeatBurnoutCycles / HeatBurnoutSeconds: cicli e secondi stimati prima che il modulo surriscaldato bruci
+	// (colonna Heat di pyfa); nil se il modulo non e' surriscaldato o pyfa non da' una stima.
+	HeatBurnoutCycles  *float64 `encode:"null"`
+	HeatBurnoutSeconds *float64 `encode:"null"`
+	// ReactiveHardener: resistenze dell'hardener reattivo (adattate, a mano o sue); nil per gli altri moduli.
+	ReactiveHardener *types.ReactiveHardenerState `encode:"null"`
 }
 
 type DroneComputed struct {
@@ -84,6 +104,13 @@ type DerivedStats struct {
 	Structure       *types.StructureMeta `encode:"null"`
 	ModuleSnapshots *omap.Map[string, ModuleAttrSnapshot]
 	RemoteReps      types.OutgoingRemoteReps
+	Mining          types.MiningStats
+	Bombing         types.BombingStats
+	// CommandBonuses: buff di comando applicati al fit (fit comando, link generici, burst locali).
+	CommandBonuses []types.CommandBonus
+	// IncomingReps: riparazioni remote ricevute dalle sorgenti proiettate, dopo i rendimenti decrescenti.
+	IncomingReps types.IncomingRemoteReps
+	Heat         types.HeatStats
 }
 
 type ComputedFit struct {
@@ -114,10 +141,12 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 		if !ok {
 			slot = types.SlotLO
 		}
+		miningYield, miningDrain := derived.ModuleMining(m, dataset)
 		modules.Set(m.ID, ModuleComputed{
 			FitModuleID: m.ID, TypeID: m.TypeID, SlotType: slot, State: m.State, Attributes: engine.SnapshotMap(m),
 			EffectiveCpu: m.GetFinal(engine.AttrCpuUsed, 0), EffectivePower: m.GetFinal(engine.AttrPowerUsed, 0),
-			RemoteReps: derived.ModuleRemoteReps(m, dataset, spool),
+			RemoteReps: derived.ModuleRemoteReps(m, dataset, spool), MiningYield: miningYield, MiningDrain: miningDrain,
+			ReactiveHardener: engine.ReactiveHardenerResult(m),
 		})
 	}
 	drones := omap.New[string, DroneComputed]()
@@ -133,6 +162,14 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	ship := engine.SnapshotMap(st.Ship)
 	derivedStats := deriveStats(st.Ctx, dataset, opts.DamageProfile, fit, st.ProjectionReports)
 	derivedStats.RemoteReps = derived.RemoteRepsTotals(st.Ctx, fit, spool)
+	derivedStats.Mining = derived.MiningTotals(st.Ctx, fit)
+	derivedStats.Bombing = derived.ComputeBombing(st.Ctx.Ship, dataset, opts.SystemEffectTypeID)
+	derivedStats.CommandBonuses = st.CommandBonuses
+	if derivedStats.CommandBonuses == nil {
+		derivedStats.CommandBonuses = []types.CommandBonus{}
+	}
+	derivedStats.IncomingReps = derived.IncomingRemoteRepsTotals(st.IncomingReps)
+	derivedStats.Heat = applyHeat(modules, derived.ComputeHeat(st.Ctx, fit, dataset))
 	// DPS per stack di droni = la sua riga DRONE del breakdown (pyfa Drone.getDps, droni attivi).
 	for _, b := range derivedStats.Offense.Breakdown {
 		if dr := drones.Ptr(b.SourceID); b.Kind == "DRONE" && dr != nil && dr.TypeID == b.TypeID {
@@ -159,6 +196,27 @@ func ComputeFit(fit *types.Fit, dataset *types.FittingDataset, opts *ComputeFitO
 	return &ComputedFit{
 		Fit: fit, Ship: ship, Modules: modules, Drones: drones, Fighters: fighters, Derived: derivedStats,
 	}, nil
+}
+
+// applyHeat scrive la stima di burnout nei moduli e sceglie il primo a bruciare (a parita' il primo in
+// ordine di fit).
+func applyHeat(modules *omap.Map[string, ModuleComputed], heat map[string]derived.HeatBurnout) types.HeatStats {
+	var out types.HeatStats
+	for i := 0; i < modules.Len(); i++ {
+		id, _ := modules.At(i)
+		h, ok := heat[id]
+		if !ok {
+			continue
+		}
+		m := modules.Ptr(id)
+		cycles, seconds := h.Cycles, h.Seconds
+		m.HeatBurnoutCycles, m.HeatBurnoutSeconds = &cycles, &seconds
+		if out.FirstBurnoutSeconds == nil || seconds < *out.FirstBurnoutSeconds {
+			mid := id
+			out.FirstBurnoutModuleID, out.FirstBurnoutSeconds = &mid, &seconds
+		}
+	}
+	return out
 }
 
 // droneCountActive: droni attivi dello stack del fit (0 se lo stack non c'e').

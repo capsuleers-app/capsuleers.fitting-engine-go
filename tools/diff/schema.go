@@ -8,6 +8,7 @@ package main
 import (
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/fitengine"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/types"
@@ -128,7 +129,98 @@ func oursToSchema(c *fitengine.ComputedFit) *flat {
 		f.set("targeting.droneControlRange", nil)
 	}
 	remoteRepsToSchema(f, c)
+	miningToSchema(f, c)
+	bombingToSchema(f, c)
+	incomingRepsToSchema(f, c)
+	heatToSchema(f, c)
+	reactiveToSchema(f, c)
 	return f
+}
+
+// heatToSchema: time to burnout of each overheated module (pyfa heat.py, keyed by rack and rack position
+// like the oracle: equal modules differ with their neighbours) and the first to burn. Only modules with
+// an estimate emit keys, as on the oracle side.
+func heatToSchema(f *flat, c *fitengine.ComputedFit) {
+	pos := map[string]int{}
+	for _, m := range c.Fit.Modules {
+		pos[m.ID] = int(m.Position)
+	}
+	for i := 0; i < c.Modules.Len(); i++ {
+		id, m := c.Modules.At(i)
+		if m.HeatBurnoutCycles == nil {
+			continue
+		}
+		k := "heat." + string(m.SlotType) + "." + itoa(pos[id]) + "."
+		f.set(k+"cycles", *m.HeatBurnoutCycles)
+		f.set(k+"seconds", *m.HeatBurnoutSeconds)
+	}
+	if s := c.Derived.Heat.FirstBurnoutSeconds; s != nil {
+		f.set("heat.firstBurnoutSeconds", *s)
+	}
+}
+
+// reactiveToSchema: resists (%) a reactive hardener ends up with (modules[id].reactiveHardener), summed per
+// type like the other per-item keys.
+func reactiveToSchema(f *flat, c *fitengine.ComputedFit) {
+	for i := 0; i < c.Modules.Len(); i++ {
+		_, m := c.Modules.At(i)
+		r := m.ReactiveHardener
+		if r == nil {
+			continue
+		}
+		for _, kv := range []struct {
+			k string
+			v float64
+		}{{"em", r.Em}, {"thermal", r.Thermal}, {"kinetic", r.Kinetic}, {"explosive", r.Explosive}} {
+			k := "reactiveHardener.byType." + itoa(m.TypeID) + "." + kv.k
+			prev, _ := f.vals[k].(float64)
+			f.set(k, prev+pct(kv.v))
+		}
+	}
+}
+
+// miningToSchema: pyfa Fit.calculatemining (m³/s) and, summed per type, modules[id].miningYield/Drain of
+// the modules that mine.
+func miningToSchema(f *flat, c *fitengine.ComputedFit) {
+	m := c.Derived.Mining
+	f.set("mining.minerYield", m.MinerYield)
+	f.set("mining.minerDrain", m.MinerDrain)
+	f.set("mining.droneYield", m.DroneYield)
+	f.set("mining.droneDrain", m.DroneDrain)
+	f.set("mining.totalYield", m.TotalYield)
+	f.set("mining.totalDrain", m.TotalDrain)
+	for i := 0; i < c.Modules.Len(); i++ {
+		_, mod := c.Modules.At(i)
+		if mod.MiningYield == 0 && mod.MiningDrain == 0 {
+			continue
+		}
+		for _, kv := range []struct {
+			k string
+			v float64
+		}{{"mining.moduleYieldByType.", mod.MiningYield}, {"mining.moduleDrainByType.", mod.MiningDrain}} {
+			k := kv.k + itoa(mod.TypeID)
+			prev, _ := f.vals[k].(float64)
+			f.set(k, prev+kv.v)
+		}
+	}
+}
+
+// bombingToSchema: bombs to kill the fit per damage type and Covert Ops level (pyfa's Bombing view,
+// without its ceil to 0.1).
+func bombingToSchema(f *flat, c *fitengine.ComputedFit) {
+	b := c.Derived.Bombing
+	for _, col := range []struct {
+		k string
+		v []float64
+	}{{"em", b.Em}, {"thermal", b.Thermal}, {"kinetic", b.Kinetic}, {"explosive", b.Explosive}} {
+		for i, v := range col.v {
+			if math.IsInf(v, 0) || math.IsNaN(v) {
+				f.set("bombing."+col.k+"."+itoa(i), nil) // JSON null, like the oracle's ZeroDivisionError
+				continue
+			}
+			f.set("bombing."+col.k+"."+itoa(i), v)
+		}
+	}
 }
 
 // remoteRepsToSchema: outgoing remote reps (pyfa Fit.getRemoteReps at the scenario's spool, 0 and 1) and,
@@ -257,7 +349,10 @@ func diffStats(ours, pyfa *flat, tol, eps float64) []statDiff {
 			continue
 		}
 		abs := math.Abs(an - bn)
-		if abs > math.Max(tol*math.Abs(bn), eps) {
+		// Burnout cycles are whole numbers (floor in heat.py): one cycle off is a real diff, even where the
+		// relative tolerance would hide it (119 vs 118).
+		exact := strings.HasPrefix(key, "heat.") && strings.HasSuffix(key, ".cycles")
+		if (exact && an != bn) || (!exact && abs > math.Max(tol*math.Abs(bn), eps)) {
 			d := statDiff{Key: key, Ours: an, Pyfa: bn, AbsDelta: &abs}
 			if bn != 0 {
 				p := (an - bn) / math.Abs(bn) * 100
@@ -267,4 +362,20 @@ func diffStats(ours, pyfa *flat, tol, eps float64) []statDiff {
 		}
 	}
 	return diffs
+}
+
+// incomingRepsToSchema: remote repairs received from projected sources after pyfa's diminishing returns
+// (Fit._getApplied*Rr), derived.incomingReps.
+func incomingRepsToSchema(f *flat, c *fitengine.ComputedFit) {
+	in := c.Derived.IncomingReps
+	for _, kv := range []struct {
+		k string
+		v float64
+	}{{"shield", in.Shield}, {"armor", in.Armor}, {"hull", in.Hull}, {"armorPreSpool", in.ArmorPreSpool}, {"armorFullSpool", in.ArmorFullSpool}} {
+		if math.IsInf(kv.v, 0) || math.IsNaN(kv.v) {
+			f.set("incomingReps."+kv.k, nil)
+			continue
+		}
+		f.set("incomingReps."+kv.k, kv.v)
+	}
 }

@@ -151,15 +151,31 @@ func collectDrains(ctx *engine.FitContext, dataset *types.FittingDataset) ([]dra
 			}
 		}
 	}
+	// Fit.iterDrains di pyfa: neut/nos/cap transmitter proiettati, in coda, sfalsati, ciclo int().
+	for _, d := range ctx.IncomingCapDrains {
+		cycleMs := math.Trunc(d.CycleMs)
+		drains = append(drains, drainEntry{cycleMs: cycleMs, capNeed: d.CapNeed, clipSize: 0, reloadMs: 0, isInjector: false, disableStagger: false})
+		if d.CapNeed > 0 {
+			totalGrossDrain += d.CapNeed / (d.CycleMs / 1000)
+		}
+	}
 	return drains, totalGrossDrain
 }
+
+const effectEnergyNosferatuLocal = 6197
+const attrPowerTransferAmountCap = 90
 
 func drainEntryFromEffect(effect *types.SdeEffect, mod *engine.ItemState) *drainEntry {
 	if effect.DischargeAttributeID == nil {
 		return nil
 	}
 	discharge := mod.GetFinal(*effect.DischargeAttributeID, 0)
-	if discharge <= 0 {
+	if effect.ID == effectEnergyNosferatuLocal {
+		// Effect6197 di pyfa nel contesto 'module': force('capacitorNeed', -powerTransferAmount), il nos
+		// locale riempie il cap del fit (pyfa assume un bersaglio con piu' cap).
+		discharge = -mod.GetFinal(attrPowerTransferAmountCap, 0)
+	}
+	if discharge == 0 {
 		return nil
 	}
 	baseCycleMs := 1000.0 // ripiego per gli effetti di discharge senza durata
@@ -169,7 +185,9 @@ func drainEntryFromEffect(effect *types.SdeEffect, mod *engine.ItemState) *drain
 	if baseCycleMs <= 0 {
 		return nil
 	}
-	cycleMs := jsmath.Round(baseCycleMs + mod.GetFinal(attrReactivationMs, 0))
+	// int(fullCycleTime) di pyfa (fit.py __generateDrain): troncamento, non arrotondamento (blaster con
+	// ROF 1756,78 ms -> 1756, non 1757; lo ha mostrato il grafico del capacitore).
+	cycleMs := math.Trunc(baseCycleMs + mod.GetFinal(attrReactivationMs, 0))
 	return &drainEntry{cycleMs: cycleMs, capNeed: discharge, clipSize: 0, reloadMs: 0, isInjector: false, disableStagger: hasTurretHardpoint(mod.Type)}
 }
 
@@ -195,7 +213,7 @@ func boosterDrainEntry(mod *engine.ItemState) *drainEntry {
 	}
 	capNeed := mod.GetFinal(attrCapacitorNeed, 0)
 	inject := charge.GetFinal(attrCapacitorBonus, 0)
-	cycleMs := jsmath.Round(mod.GetFinal(attrDurationMs, 0))
+	cycleMs := math.Trunc(mod.GetFinal(attrDurationMs, 0)) // int(fullCycleTime) di pyfa
 	if cycleMs <= 0 {
 		return nil
 	}
@@ -216,6 +234,51 @@ type simInput struct {
 	capacity, rechargeMs, peakRechargeRate float64
 	drains                                 []drainEntry
 	grossDrain                             float64
+	// Opzioni del grafico del capacitore (Fit.getCapSimData di pyfa: __runCapSim con startingCap,
+	// tMax 3600 s, optimizeRepeats False). Valori zero = percorso delle stat, invariato.
+	hasStartCap       bool
+	startCap          float64
+	tMaxMs            float64
+	noOptimizeRepeats bool
+	trace             *CapSimTrace
+}
+
+// CapSimTrace e' sim.saved_changes di pyfa: il cap dopo ogni variazione non dovuta alla ricarica
+// (attivazioni, iniettori), un punto per istante (vince l'ultima scrittura), in s e GJ (>= 0).
+type CapSimTrace struct {
+	Times []float64
+	Caps  []float64
+}
+
+func (t *CapSimTrace) record(tMs, cap float64) {
+	if n := len(t.Times); n > 0 && t.Times[n-1] == tMs {
+		t.Caps[n-1] = cap
+		return
+	}
+	t.Times = append(t.Times, tMs)
+	t.Caps = append(t.Caps, cap)
+}
+
+// RunCapSimTrace e' Fit.getCapSimData(startingCap) di pyfa: la simulazione per il grafico del
+// capacitore (tMax in secondi, nessuna ottimizzazione delle ripetizioni). nil = nessun modulo che
+// consuma cap (pyfa: lista vuota, il grafico usa solo la ricarica).
+func RunCapSimTrace(ctx *engine.FitContext, dataset *types.FittingDataset, startCap, tMaxSeconds float64) *CapSimTrace {
+	ship := ctx.Ship
+	capacity := ship.GetFinal(engine.AttrCapacitorCapacity, 0)
+	rechargeMs := ship.GetFinal(engine.AttrCapacitorRechargeRate, 0)
+	drains, totalGrossDrain := collectDrains(ctx, dataset)
+	if len(drains) == 0 || capacity <= 0 || rechargeMs <= 0 {
+		return nil
+	}
+	trace := &CapSimTrace{}
+	runCapSim(simInput{capacity: capacity, rechargeMs: rechargeMs, peakRechargeRate: PeakRecharge(capacity, rechargeMs),
+		drains: drains, grossDrain: totalGrossDrain, hasStartCap: true, startCap: startCap, tMaxMs: tMaxSeconds * 1000,
+		noOptimizeRepeats: true, trace: trace})
+	for i := range trace.Times {
+		trace.Times[i] /= 1000
+		trace.Caps[i] = jsmath.Max(0, trace.Caps[i])
+	}
+	return trace
 }
 
 // activation e' la tupla [t_now, cycleMs, capNeed, shot, clipSize, reloadMs, isInjector].
@@ -370,17 +433,24 @@ func runCapSim(inp simInput) CapacitorReport {
 		heap.push(activation{0, cycle, capNeed, 0, entry.clipSize, entry.reloadMs, false})
 	}
 
-	const tMax = 6 * 60 * 60 * 1000
+	tMax := 6.0 * 60 * 60 * 1000
+	if inp.tMaxMs > 0 {
+		tMax = inp.tMaxMs
+	}
 	if disablePeriod {
 		period = tMax
 	}
 
 	var awaitingInjectors []injector
 	var awaitingSnapshot []injector
-	cap := capCapacity
-	capLow := capCapacity
-	capLowPre := capCapacity
-	capWrap := capCapacity
+	start := capCapacity
+	if inp.hasStartCap {
+		start = inp.startCap
+	}
+	cap := start
+	capLow := start
+	capLowPre := start
+	capWrap := start
 	tWrap := period
 	tLast := 0.0
 
@@ -405,7 +475,7 @@ func runCapSim(inp simInput) CapacitorReport {
 				capLowPre = cap
 			}
 			if tNow == tWrap {
-				if cap >= capWrap && awaitingMatches(awaitingInjectors, awaitingSnapshot) {
+				if !inp.noOptimizeRepeats && cap >= capWrap && awaitingMatches(awaitingInjectors, awaitingSnapshot) {
 					break
 				}
 				capWrap = jsmath.Round(cap*10) / 10
@@ -450,6 +520,9 @@ func runCapSim(inp simInput) CapacitorReport {
 					if cap > capCapacity {
 						cap = capCapacity
 					}
+					if inp.trace != nil {
+						inp.trace.record(tNow, cap)
+					}
 					injTNow := tNow + inj.cycleMs
 					injShot := inj.shot + 1
 					if inj.clipSize != 0 && math.Mod(injShot, inj.clipSize) == 0 {
@@ -463,6 +536,9 @@ func runCapSim(inp simInput) CapacitorReport {
 			cap -= capNeed
 			if cap > capCapacity {
 				cap = capCapacity
+			}
+			if inp.trace != nil {
+				inp.trace.record(tNow, cap)
 			}
 			if cap < capLow {
 				if cap < 0.0 {
@@ -491,6 +567,9 @@ func runCapSim(inp simInput) CapacitorReport {
 				cap -= inj.capNeed
 				if cap > capCapacity {
 					cap = capCapacity
+				}
+				if inp.trace != nil {
+					inp.trace.record(tNow, cap)
 				}
 				injTNow := tNow + inj.cycleMs
 				injShot := inj.shot + 1

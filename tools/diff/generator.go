@@ -213,6 +213,11 @@ type specModule struct {
 	TypeID       int
 	State        types.ModuleState
 	ChargeTypeID *int
+	// Parity-ext scenarios only (scenarios.go): manual reactive hardener resists for the engine, the pyfa
+	// pattern override for the oracle, and whether the rack position goes to the oracle (heat).
+	ReactiveResists *types.Resistances
+	RahPattern      json.RawMessage
+	SendPosition    bool
 }
 
 type specDrone struct{ TypeID, Count, Active int }
@@ -247,8 +252,14 @@ type fitSpec struct {
 	SystemEffectTypeID *int
 	// SpoolPercent: spool dei riparatori remoti (0..1), a entrambi gli engine; nil = default (1).
 	SpoolPercent *float64
-	oracleExtra  map[string]json.RawMessage
-	extraTypes   []int
+	// CommandLinks: link generici (engine; all'oracolo vanno verbatim in oracleExtra).
+	CommandLinks  []types.CommandLink
+	CommandFits   []types.CommandFit
+	ProjectedFits []types.ProjectedFit
+	// Projected: moduli proiettati singoli (engine; all'oracolo verbatim in oracleExtra).
+	Projected   []types.ProjectedSource
+	oracleExtra map[string]json.RawMessage
+	extraTypes  []int
 }
 
 func weaponList(p *pool, kind string) []*types.SdeType {
