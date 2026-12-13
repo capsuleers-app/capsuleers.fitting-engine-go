@@ -24,7 +24,7 @@ deps are installed. `$PYFA_DIR` points the harness at another checkout.
 | `generated` (default) | 4 synthetic fits per published ship (bonused / non-bonused / t2 / mixed) | 1 720 | `generator.go` |
 | `implants` | every implant SET + ship-affecting booster, drawbacks off AND on; full matrix on the first hull + a rotating slice per hull | ~1 870 | `sources.go` |
 | `workbench` | 2-3 REAL fits per hull from EVE Workbench (`.workbench/corpus.json`, `go run ./tools/workbench`) | ~900 | `sources.go` |
-| `scenarios` | hand-written parity-ext scenarios (`test/parity-ext/scenarios.json`: overheat, system effects, …); `pending` ones skipped | 9 (+3 pending) | `scenarios.go` |
+| `scenarios` | hand-written parity-ext scenarios (`test/parity-ext/scenarios.json`: overheat, system effects, …); `pending` ones skipped | 30 (+3 pending) | `scenarios.go` |
 | `all` | `generated` + `workbench` + `implants` (not `scenarios` yet) | | |
 
 The generated corpus is assembled by our own slot/charge predicates, so alone it only exercises what the

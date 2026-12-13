@@ -49,6 +49,10 @@ const (
 	PassPeer     ApplyPass = "peer"
 	PassOutgoing ApplyPass = "outgoing"
 	PassEarliest ApplyPass = "earliest"
+	// PassProjected: item di un fit proiettato gia' calcolato: SOLO i modificatori verso il bersaglio
+	// (domain targetID), come pyfa che sotto forceProjected esegue solo gli effetti 'projected' (niente
+	// effetti propri, di overheat ne' della carica, gia' entrati nel calcolo del fit sorgente).
+	PassProjected ApplyPass = "projected"
 )
 
 // isPeerModifier: i target del modificatore includono un impianto o un booster?
@@ -86,7 +90,7 @@ func ApplySourceItem(source *ItemState, ctx *FitContext, dataset *types.FittingD
 			continue
 		}
 		// Parita' pyfa: uno scram/disruptor proiettato ferma gli effetti 6441 e 6442 sul bersaglio.
-		if isLocalModule && ctx.StoppedLocalEffectIDs.Has(eid) {
+		if isLocalModule && pass != PassProjected && ctx.StoppedLocalEffectIDs.Has(eid) {
 			continue
 		}
 		// I drawback di un booster sono opt-in (default spenti).
@@ -102,6 +106,9 @@ func ApplySourceItem(source *ItemState, ctx *FitContext, dataset *types.FittingD
 		}
 		for i := range effect.ModifierInfo {
 			mi := &effect.ModifierInfo[i]
+			if pass == PassProjected && mi.Domain != "targetID" && mi.Domain != "target" {
+				continue
+			}
 			if pass == PassPeer || pass == PassOutgoing {
 				peer := isPeerModifier(source, mi, ctx, effect.ID)
 				if pass == PassPeer {
@@ -181,8 +188,9 @@ func ApplyLegacyFighterProjection(fighter *ItemState, ctx *FitContext) []Fighter
 		pen := fighter.GetFinal(attrFighterWebSpeedPen, 0)
 		if pen != 0 {
 			g := fmt.Sprintf("default:%d", attrMaxVel)
+			srcKind, srcID := fighter.AfflictionSource("fighter")
 			ctx.Ship.AddAffliction(attrMaxVel, types.ModifierAffliction{
-				SourceKind: "fighter", SourceID: fighter.ID, Operation: types.OpPostPercent,
+				SourceKind: srcKind, SourceID: srcID, Operation: types.OpPostPercent,
 				Value: pen / 100, StackingGroup: &g,
 			}, 0)
 		}
@@ -257,9 +265,10 @@ func ApplyOneModifier(source *ItemState, effect *types.SdeEffect, mi *types.SdeM
 
 	// Il gruppo di stacking si decide PER BERSAGLIO.
 	for _, target := range targets {
+		srcKind, srcID := source.AfflictionSource(mapSourceKind(source.Kind))
 		affliction := types.ModifierAffliction{
-			SourceKind:            mapSourceKind(source.Kind),
-			SourceID:              source.ID,
+			SourceKind:            srcKind,
+			SourceID:              srcID,
 			Operation:             op,
 			Value:                 value,
 			StackingGroup:         computeStackingGroup(source, mi, dataset, effect, target, ctx),
@@ -638,8 +647,11 @@ func ApplyLegacyPropMods(ctx *FitContext) {
 		}, 0)
 		effectiveMass := orElse(ctx.Ship.GetFinal(attrMass, 1), 1)
 		boost := (speedFactor / 100) * thrust / effectiveMass
+		// pyfa 6730/6731: stackingPenalties=True, penaltyGroup='postMul' ("It is actually a postMul, see black
+		// hole speed interactions"): penalizzato con il maxVelocityMultiplier del Black Hole (4003).
+		vg := fmt.Sprintf("postMul:%d", attrMaxVelocity)
 		ctx.Ship.AddAffliction(attrMaxVelocity, types.ModifierAffliction{
-			SourceKind: "module", SourceID: mod.ID, Operation: types.OpPostPercent, Value: boost, StackingGroup: nil,
+			SourceKind: "module", SourceID: mod.ID, Operation: types.OpPostPercent, Value: boost, StackingGroup: &vg,
 		}, 0)
 		sigBonus := mod.GetFinal(attrSignatureRadiusBonus, 0)
 		if sigBonus > 0 {
@@ -847,6 +859,9 @@ type projectionDef struct {
 	skillID  int
 	pairs    [][2]int // (srcAttr, tgtAttr)
 	friendly bool
+	// entity: effetti dei droni (6690-6694): niente caduta di portata, effetto pieno se maxRange >= distanza
+	// (pyfa: `if maxRange < (projectionRange or 0): return`).
+	entity bool
 }
 
 var (
@@ -883,12 +898,22 @@ var projectionEwarDefs = []projectionDef{
 		{1028 /* scanLadarStrengthPercent */, attrScanLadar},
 	}},
 	{effectID: 6428, target: targetModulesRequiringSkill, skillID: skillGunnery, friendly: true, pairs: pairsTrackDisr},
+	{effectID: 6690, target: targetShip, pairs: pairsWeb, entity: true},                                               // drone web
+	{effectID: 6692, target: targetShip, pairs: pairsPaint, entity: true},                                             // drone paint
+	{effectID: 6693, target: targetShip, pairs: pairsSensorDamp, entity: true},                                        // drone damp
+	{effectID: 6694, target: targetModulesRequiringSkill, skillID: skillGunnery, pairs: pairsTrackDisr, entity: true}, // drone track
 }
 
 func applyProjectionEwarEffect(srcMod *ItemState, def *projectionDef, distance *float64, ctx *FitContext) {
 	optimal := srcMod.GetFinal(attrRangeOptimal, 0)
 	falloff := srcMod.GetFinal(attrRangeFalloff, 0)
 	factor := CalculateProjectionRangeFactor(optimal, falloff, distance)
+	if def.entity {
+		factor = 1
+		if distance != nil && optimal < *distance {
+			factor = 0
+		}
+	}
 	if factor == 0 {
 		return
 	}
@@ -907,8 +932,11 @@ func applyProjectionEwarEffect(srcMod *ItemState, def *projectionDef, distance *
 		if raw == 0 {
 			return
 		}
-		g := fmt.Sprintf("proj:%d:%d", def.effectID, tgtAttr)
-		target.AddAffliction(tgtAttr, aff("module", srcMod.ID, types.OpPostPercent, (raw/100)*factor, &g), 0)
+		// Gruppo di penalita' "default" dell'attributo, come gli handler pyfa (stackingPenalties=True senza
+		// penaltyGroup): la proiezione si penalizza insieme ai moduli e ai buff locali sullo stesso attributo
+		// (es. pittore + bloom del MWD, Remote Sensor Booster + Sensor Optimization).
+		srcKind, srcID := srcMod.AfflictionSource("module")
+		target.AddAffliction(tgtAttr, aff(srcKind, srcID, types.OpPostPercent, (raw/100)*factor, defGroup(tgtAttr)), 0)
 	}
 
 	switch def.target {
@@ -998,6 +1026,69 @@ func BuildRemoteRepReport(srcMod *ItemState, distance *float64, ctx *FitContext)
 		return &RemoteRepReport{Layer: def.layer, PerSecond: amount / cycleSec, EffectID: def.effectID}
 	}
 	return nil
+}
+
+// IncomingRep: una riparazione remota ricevuta (una voce di fit._shieldRr/_armorRr/_hullRr di pyfa): HP per
+// ciclo gia' scalati dalla portata, ciclo in secondi; SpoolMax/SpoolStep solo per la Mutadaptive (7166).
+type IncomingRep struct {
+	Layer     string // SHIELD | ARMOR | HULL
+	Amount    float64
+	CycleSec  float64
+	Mutadapt  bool
+	SpoolMax  float64
+	SpoolStep float64
+}
+
+const naniteRepairPasteTypeID = 28668
+
+// CollectIncomingReps: le voci di riparazione remota che la sorgente proiettata aggiunge al fit, porto degli
+// handler pyfa 6185 (scafo), 6186 (scudo), 6188 (armatura), 6651 (armatura ancillare: x3 con Nanite Repair
+// Paste), 6652 (scudo ancillare), 7166 (armatura Mutadaptive, spool). Bersaglio con disallowAssistance: nessuna.
+func CollectIncomingReps(src *ItemState, distance *float64, ctx *FitContext) []IncomingRep {
+	if ctx.Ship.GetFinal(attrDisallowAssistance, 0) > 0 {
+		return nil
+	}
+	factor := CalculateProjectionRangeFactor(src.GetFinal(attrRangeOptimal, 0), src.GetFinal(attrRangeFalloff, 0), distance)
+	cycle := src.GetFinal(attrDurationMs, 0) / 1000.0
+	var out []IncomingRep
+	if src.EffectIDs.Has(6185) {
+		out = append(out, IncomingRep{Layer: "HULL", Amount: src.GetFinal(attrHullRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6186) {
+		out = append(out, IncomingRep{Layer: "SHIELD", Amount: src.GetFinal(attrShieldRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6188) {
+		out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6651) {
+		multiplier := 1.0
+		if src.Charge != nil && src.Charge.TypeID == naniteRepairPasteTypeID {
+			multiplier = 3
+		}
+		out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0) * multiplier * factor, CycleSec: cycle})
+	}
+	if src.EffectIDs.Has(6652) {
+		out = append(out, IncomingRep{Layer: "SHIELD", Amount: src.GetFinal(attrShieldRepAmount, 0) * factor, CycleSec: cycle})
+	}
+	// Droni da riparazione (6687 armatura, 6688 scudo, 6689 scafo): nessuna caduta di portata, niente se
+	// maxRange < distanza.
+	if src.EffectIDs.Has(6687) || src.EffectIDs.Has(6688) || src.EffectIDs.Has(6689) {
+		inRange := !(distance != nil && src.GetFinal(attrRangeOptimal, 0) < *distance)
+		if inRange && src.EffectIDs.Has(6687) {
+			out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0), CycleSec: cycle})
+		}
+		if inRange && src.EffectIDs.Has(6688) {
+			out = append(out, IncomingRep{Layer: "SHIELD", Amount: src.GetFinal(attrShieldRepAmount, 0), CycleSec: cycle})
+		}
+		if inRange && src.EffectIDs.Has(6689) {
+			out = append(out, IncomingRep{Layer: "HULL", Amount: src.GetFinal(attrHullRepAmount, 0), CycleSec: cycle})
+		}
+	}
+	if src.EffectIDs.Has(7166) {
+		out = append(out, IncomingRep{Layer: "ARMOR", Amount: src.GetFinal(attrArmorRepAmount, 0) * factor, CycleSec: cycle,
+			Mutadapt: true, SpoolMax: src.GetFinal(2797, 0), SpoolStep: src.GetFinal(2796, 0)})
+	}
+	return out
 }
 
 type capWarfareDef struct {
@@ -1293,6 +1384,59 @@ func ApplyLegacyMutadaptiveSpool(ctx *FitContext, spoolPercent float64) {
 	}
 }
 
+// miningDroneEffectID: effetto 17 `mining` dei droni minatori (modifierInfo vuoto nell'SDE).
+const (
+	miningDroneEffectID          = 17
+	attrMiningAmount             = 77
+	attrMiningDroneAmountPercent = 428
+)
+
+// Effetto 5030 shipBonusMiningDroneAmountPercentRookie (Velator, Gnosis, ...): nell'SDE alza il
+// miningDroneAmountPercent del personaggio, in pyfa e' un boost diretto al miningAmount dei droni che
+// richiedono Mining Drone Operation (filteredItemBoost, senza stacking).
+const (
+	rookieMiningDroneEffectID = 5030
+	attrRookieDroneBonus      = 1831
+	skillMiningDroneOperation = 3438
+)
+
+// ApplyLegacyRookieMiningDrone: pyfa Effect5030.
+func ApplyLegacyRookieMiningDrone(ctx *FitContext) {
+	if !ctx.Ship.EffectIDs.Has(rookieMiningDroneEffectID) {
+		return
+	}
+	bonus := ctx.Ship.GetFinal(attrRookieDroneBonus, 0)
+	if bonus == 0 {
+		return
+	}
+	for _, d := range ctx.Drones {
+		if ItemRequiresSkill(d, skillMiningDroneOperation) {
+			d.AddAffliction(attrMiningAmount, aff("ship", ctx.Ship.ID, types.OpPostPercent, bonus/100, nil), 0)
+		}
+	}
+}
+
+// ApplyLegacyMiningDrone: pyfa Effect17, miningAmount del drone x miningDroneAmountPercent/100 (passivo;
+// nulla se l'attributo vale 0). Letture eager: dopo tutto cio' che tocca miningDroneAmountPercent. Assente =
+// default SDE (100): oggi nessun modificatore lo raggiunge sui droni (la skill Drone Interfacing nell'SDE
+// agisce direttamente su miningAmount), quindi il moltiplicatore vale 1.
+func ApplyLegacyMiningDrone(ctx *FitContext) {
+	def := 0.0
+	if a, ok := ctx.Dataset.Attributes.Get(attrMiningDroneAmountPercent); ok {
+		def = a.DefaultValue
+	}
+	for _, d := range ctx.Drones {
+		if !d.EffectIDs.Has(miningDroneEffectID) {
+			continue
+		}
+		pct := d.GetFinal(attrMiningDroneAmountPercent, def)
+		if pct == 0 || pct == 100 {
+			continue
+		}
+		d.AddAffliction(attrMiningAmount, aff("drone", d.ID, types.OpPostMul, pct/100, nil), 0)
+	}
+}
+
 // ApplyLegacyDoomsdaySelfEffects: effetti su se' stessi dei doomsday (velocita', stato warp).
 func ApplyLegacyDoomsdaySelfEffects(ctx *FitContext) {
 	for _, mod := range ctx.Modules {
@@ -1345,22 +1489,42 @@ func operationByDbuffName(name string) (types.ModifierOperation, bool) {
 	return "", false
 }
 
-// commandBonus e' una voce di Fit.commandBonuses di pyfa: valore del buff e modulo che lo porta.
+// commandBonus e' una voce di Fit.commandBonuses di pyfa: valore del buff e chi lo porta (provenienza per
+// derived.commandBonuses e attribuzione dell'affliction).
 type commandBonus struct {
-	value float64
-	mod   *ItemState
+	value    float64
+	kind     string // LOCAL | LINK | FIT
+	index    int    // indice in commandLinks / commandFits; -1 per LOCAL
+	sourceID string
+	affKind  string
+	affID    string
 }
 
-// ApplyLegacyCommandBursts: Command Burst (Warfare Link) attivi e caricati con una carica che porta i buff,
-// applicati anche alla nave che li monta (come in gioco). Porto di Fit.addCommandBonus +
-// __runCommandBoosts di pyfa: UNA voce per warfareBuffID su tutto il fit, sostituita solo da un |valore|
-// strettamente maggiore (a parita' resta la prima), quindi due burst con la stessa carica non si sommano.
-// Va chiamato PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine
-// runTime 'normal' e gli effetti AB/MWD (6730/6731) sono runTime 'late', quindi Rapid Deployment
-// (speedFactor) entra nella velocita' massima.
-func ApplyLegacyCommandBursts(ctx *FitContext) {
-	bonuses := omap.New[float64, commandBonus]()
-	for _, mod := range ctx.Modules {
+// commandBonusMap e' Fit.commandBonuses + Fit.addCommandBonus: UNA voce per warfareBuffID, sostituita solo da
+// un |valore| strettamente maggiore (a parita' resta la prima inserita).
+type commandBonusMap struct {
+	m *omap.Map[float64, commandBonus]
+}
+
+func (c commandBonusMap) add(buffID float64, b commandBonus) {
+	if prev, ok := c.m.Get(buffID); !ok || math.Abs(prev.value) < math.Abs(b.value) {
+		c.m.Set(buffID, b)
+	}
+}
+
+// BurstSource e' un burst di comando ATTIVO e caricato: il modulo e i suoi (warfareBuffID, valore), letti
+// come gli effetti 6732-6736 di pyfa (ID dalla carica, valore dal modulo).
+type BurstSource struct {
+	Mod    *ItemState
+	BuffID float64
+	Value  float64
+}
+
+// CollectBursts: i buff dei command burst attivi e caricati di una lista di moduli, nell'ordine dei moduli
+// e degli attributi warfareBuffN (quello in cui pyfa chiama addCommandBonus).
+func CollectBursts(modules []*ItemState) []BurstSource {
+	var out []BurstSource
+	for _, mod := range modules {
 		if !activeOrOverload(mod) {
 			continue
 		}
@@ -1388,19 +1552,73 @@ func ApplyLegacyCommandBursts(ctx *FitContext) {
 			if value == 0 {
 				continue
 			}
-			if prev, ok := bonuses.Get(buffID); !ok || math.Abs(prev.value) < math.Abs(value) {
-				bonuses.Set(buffID, commandBonus{value: value, mod: mod})
-			}
+			out = append(out, BurstSource{Mod: mod, BuffID: buffID, Value: value})
 		}
 	}
-	for i := 0; i < bonuses.Len(); i++ {
-		buffID, b := bonuses.At(i)
-		applyCommandBuff(buffID, b.value, b.mod, ctx)
+	return out
+}
+
+// CommandFitBursts: i burst di un fit comando (commandFits[Index]) gia' calcolato con le sue skill.
+type CommandFitBursts struct {
+	Index  int
+	Bursts []BurstSource
+}
+
+// ApplyLegacyCommandBursts: buff di comando sul fit, porto di Fit.addCommandBonus + __applyCommandLinks +
+// __runCommandBoosts di pyfa. Ordine di inserimento come pyfa: (1) i fit comando attivi (calcolati prima,
+// CalcType.COMMAND), (2) i link generici attivi, (3) i burst locali (Command Burst attivi e caricati,
+// applicati anche alla nave che li monta, come in gioco). Due burst con la stessa carica non si sommano.
+// Va chiamato PRIMA di ApplyLegacyPropMods: pyfa applica i command boost a fine runTime 'normal' e gli
+// effetti AB/MWD (6730/6731) sono runTime 'late', quindi Rapid Deployment (speedFactor) entra nella
+// velocita' massima. Restituisce i buff applicati (derived.commandBonuses).
+func ApplyLegacyCommandBursts(ctx *FitContext, fits []CommandFitBursts, links []types.CommandLink) []types.CommandBonus {
+	bonuses := commandBonusMap{omap.New[float64, commandBonus]()}
+	for _, f := range fits {
+		for _, b := range f.Bursts {
+			bonuses.add(b.BuffID, commandBonus{value: b.Value, kind: "FIT", index: f.Index, sourceID: b.Mod.ID,
+				affKind: "fleet", affID: "fit:" + strconv.Itoa(f.Index) + ":" + b.Mod.ID})
+		}
 	}
+	for i := range links {
+		link := &links[i]
+		if !link.Active {
+			continue
+		}
+		def, ok := commandLinkDef(link.LinkType)
+		if !ok {
+			continue // pyfa: "Unknown command link type", nessun buff
+		}
+		multiplier := CommandLinkMultiplier(link.Strength, link.Mindlink)
+		for _, buffID := range def {
+			base, ok := warfareLinkBaseValue(buffID)
+			if !ok {
+				continue
+			}
+			bonuses.add(float64(buffID), commandBonus{value: base * multiplier, kind: "LINK", index: i,
+				sourceID: link.LinkType, affKind: "fleet", affID: "link:" + strconv.Itoa(i)})
+		}
+	}
+	for _, b := range CollectBursts(ctx.Modules) {
+		bonuses.add(b.BuffID, commandBonus{value: b.Value, kind: "LOCAL", index: -1, sourceID: b.Mod.ID,
+			affKind: "module", affID: b.Mod.ID})
+	}
+	applied := []types.CommandBonus{}
+	for i := 0; i < bonuses.m.Len(); i++ {
+		buffID, b := bonuses.m.At(i)
+		applyCommandBuff(buffID, b.value, b.affKind, b.affID, ctx)
+		var idx *int
+		if b.index >= 0 {
+			v := b.index
+			idx = &v
+		}
+		applied = append(applied, types.CommandBonus{WarfareBuffID: int(buffID), Value: b.value,
+			SourceKind: b.kind, SourceIndex: idx, SourceID: b.sourceID})
+	}
+	return applied
 }
 
 // applyCommandBuff applica un buff di comando (dbuff collection) a nave, moduli, droni e fighter.
-func applyCommandBuff(buffID float64, value float64, sourceMod *ItemState, ctx *FitContext) {
+func applyCommandBuff(buffID float64, value float64, affKind, affID string, ctx *FitContext) {
 	// buffID e' un numero JS usato come chiave di Map: un non-intero non trova nulla.
 	if buffID != math.Trunc(buffID) || math.IsInf(buffID, 0) {
 		return
@@ -1418,7 +1636,7 @@ func applyCommandBuff(buffID float64, value float64, sourceMod *ItemState, ctx *
 		scaledValue = value / 100
 	}
 	affliction := func(operation types.ModifierOperation, attrID int) types.ModifierAffliction {
-		return aff("module", sourceMod.ID, operation, scaledValue, defGroup(attrID))
+		return aff(affKind, affID, operation, scaledValue, defGroup(attrID))
 	}
 
 	for _, mi := range dbuff.ItemModifiers {
@@ -1468,144 +1686,334 @@ func applyCommandBuff(buffID float64, value float64, sourceMod *ItemState, ctx *
 	}
 }
 
-// itemRequiresSkillOneOf: l'item richiede almeno una delle skill (via requiredSkills()).
-func itemRequiresSkillOneOf(item *ItemState, skillIDs *intSet) bool {
-	for _, req := range item.RequiredSkills() {
-		if req.SkillID == math.Trunc(req.SkillID) && skillIDs.Has(int(req.SkillID)) {
+// Effetti di sistema (beacon: wormhole, Incursion, Triglavian, Drifter, tempeste metaliminali). Porto
+// letterale degli handler di pyfa `eos/effects.py` per effectID: pyfa aggiunge il beacon come modulo
+// proiettato e ne esegue gli effetti (runTime 'early'), una chiamata = una riga qui, nello stesso ordine.
+// Ricevente: ship (fit.ship), modules (fit.modules.filteredItem*), charges (filteredCharge*: modulo con
+// carica, filtro sulla carica), drones, fighters. Filtro: requiresSkill (uno qualsiasi degli ID, skill
+// richieste DIRETTE come pyfa), group.name ==, `'attr' in itemModifiedAttributes` (l'attributo bersaglio).
+// Operazione: multiply = PostMul, boost = PostPercent/100, increase = ModAdd. penaltyGroup: "" = nessuna
+// penalita', altrimenti `stackingPenalties=True` col suo penaltyGroup ("default" se omesso), concordi
+// con il registro generato (test). Effetti pyfa-custom 100000/100002 (warfare buff dei beacon) non coperti.
+type sysEffRecv int
+
+const (
+	sysRecvShip sysEffRecv = iota
+	sysRecvModules
+	sysRecvCharges
+	sysRecvDrones
+	sysRecvFighters
+)
+
+type sysEffFilter int
+
+const (
+	sysFilterAll sysEffFilter = iota
+	sysFilterSkill
+	sysFilterGroup
+	sysFilterHasAttr
+)
+
+type systemEffectRow struct {
+	effectID     int
+	receiver     sysEffRecv
+	filter       sysEffFilter
+	filterIDs    []int
+	targetAttr   int
+	sourceAttr   int
+	operation    types.ModifierOperation
+	penaltyGroup string
+}
+
+// systemEffectRows: SYSTEM_EFFECT_ROWS nello stesso ordine (effectID ascendente, poi ordine delle chiamate).
+var systemEffectRows = []systemEffectRow{
+	// 3992 systemShieldHP
+	{3992, sysRecvShip, sysFilterAll, nil, 263, 146, types.OpPostMul, ""}, // shieldCapacity mul shieldCapacityMultiplier
+	// 3993 systemTargetingRange
+	{3993, sysRecvShip, sysFilterAll, nil, 76, 237, types.OpPostMul, "postMul"}, // maxTargetRange mul maxTargetRangeMultiplier
+	// 3995 systemSignatureRadius
+	{3995, sysRecvShip, sysFilterAll, nil, 552, 652, types.OpPostMul, "postMul"}, // signatureRadius mul signatureRadiusMultiplier
+	// 3996 systemArmorEmResistance
+	{3996, sysRecvShip, sysFilterAll, nil, 267, 1465, types.OpPostPercent, "default"}, // armorEmDamageResonance boost armorEmDamageResistanceBonus
+	// 3997 systemArmorExplosiveResistance
+	{3997, sysRecvShip, sysFilterAll, nil, 268, 1468, types.OpPostPercent, "default"}, // armorExplosiveDamageResonance boost armorExplosiveDamageResistanceBonus
+	// 3998 systemArmorKineticResistance
+	{3998, sysRecvShip, sysFilterAll, nil, 269, 1466, types.OpPostPercent, "default"}, // armorKineticDamageResonance boost armorKineticDamageResistanceBonus
+	// 3999 systemArmorThermalResistance
+	{3999, sysRecvShip, sysFilterAll, nil, 270, 1467, types.OpPostPercent, "default"}, // armorThermalDamageResonance boost armorThermalDamageResistanceBonus
+	// 4002 systemMissileVelocity
+	{4002, sysRecvCharges, sysFilterSkill, []int{3319}, 37, 1469, types.OpPostMul, "postMul"}, // maxVelocity mul missileVelocityMultiplier [Missile Launcher Operation]
+	// 4003 systemMaxVelocity
+	{4003, sysRecvShip, sysFilterAll, nil, 37, 1470, types.OpPostMul, "postMul"}, // maxVelocity mul maxVelocityMultiplier
+	// 4016 systemDamageMultiplierGunnery
+	{4016, sysRecvModules, sysFilterSkill, []int{3300}, 64, 1482, types.OpPostMul, "default"}, // damageMultiplier mul damageMultiplierMultiplier [Gunnery]
+	// 4017 systemDamageThermalMissiles
+	{4017, sysRecvCharges, sysFilterSkill, []int{3319}, 118, 1482, types.OpPostMul, "postMul"}, // thermalDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	// 4018 systemDamageEmMissiles
+	{4018, sysRecvCharges, sysFilterSkill, []int{3319}, 114, 1482, types.OpPostMul, "postMul"}, // emDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	// 4019 systemDamageExplosiveMissiles
+	{4019, sysRecvCharges, sysFilterSkill, []int{3319}, 116, 1482, types.OpPostMul, "postMul"}, // explosiveDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	// 4020 systemDamageKineticMissiles
+	{4020, sysRecvCharges, sysFilterSkill, []int{3319}, 117, 1482, types.OpPostMul, "postMul"}, // kineticDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	// 4021 systemDamageDrones
+	{4021, sysRecvDrones, sysFilterSkill, []int{3436}, 64, 1482, types.OpPostMul, "postMul"}, // damageMultiplier mul damageMultiplierMultiplier [Drones]
+	// 4022 systemTracking
+	{4022, sysRecvModules, sysFilterSkill, []int{3300}, 160, 244, types.OpPostMul, "postMul"}, // trackingSpeed mul trackingSpeedMultiplier [Gunnery]
+	// 4023 systemAoeVelocity
+	{4023, sysRecvCharges, sysFilterSkill, []int{3319}, 653, 1483, types.OpPostMul, "postMul"}, // aoeVelocity mul aoeVelocityMultiplier [Missile Launcher Operation]
+	// 4033 systemHeatDamage
+	{4033, sysRecvModules, sysFilterHasAttr, nil, 1211, 1485, types.OpPostMul, ""}, // heatDamage mul heatDamageMultiplier [has heatDamage]
+	// 4034 systemOverloadArmor
+	{4034, sysRecvModules, sysFilterHasAttr, nil, 1230, 1486, types.OpPostMul, ""}, // overloadArmorDamageAmount mul overloadBonusMultiplier [has overloadArmorDamageAmount]
+	// 4035 systemOverloadDamageModifier
+	{4035, sysRecvModules, sysFilterHasAttr, nil, 1210, 1486, types.OpPostMul, ""}, // overloadDamageModifier mul overloadBonusMultiplier [has overloadDamageModifier]
+	// 4036 systemOverloadDurationBonus
+	{4036, sysRecvModules, sysFilterHasAttr, nil, 1181, 1486, types.OpPostMul, ""}, // overloadDurationBonus mul overloadBonusMultiplier [has overloadDurationBonus]
+	// 4037 systemOverloadEccmStrength
+	{4037, sysRecvModules, sysFilterHasAttr, nil, 1226, 1486, types.OpPostMul, ""}, // overloadECCMStrenghtBonus mul overloadBonusMultiplier [has overloadECCMStrenghtBonus]
+	// 4038 systemOverloadEcmStrength
+	{4038, sysRecvModules, sysFilterHasAttr, nil, 1225, 1486, types.OpPostMul, ""}, // overloadECMStrengthBonus mul overloadBonusMultiplier [has overloadECMStrengthBonus]
+	// 4039 systemOverloadHardening
+	{4039, sysRecvModules, sysFilterHasAttr, nil, 1208, 1486, types.OpPostMul, ""}, // overloadHardeningBonus mul overloadBonusMultiplier [has overloadHardeningBonus]
+	// 4040 systemOverloadRange
+	{4040, sysRecvModules, sysFilterHasAttr, nil, 1222, 1486, types.OpPostMul, ""}, // overloadRangeBonus mul overloadBonusMultiplier [has overloadRangeBonus]
+	// 4041 systemOverloadRof
+	{4041, sysRecvModules, sysFilterHasAttr, nil, 1205, 1486, types.OpPostMul, ""}, // overloadRofBonus mul overloadBonusMultiplier [has overloadRofBonus]
+	// 4042 systemOverloadSelfDuration
+	{4042, sysRecvModules, sysFilterHasAttr, nil, 1206, 1486, types.OpPostMul, ""}, // overloadSelfDurationBonus mul overloadBonusMultiplier [has overloadSelfDurationBonus]
+	// 4043 systemOverloadShieldBonus
+	{4043, sysRecvModules, sysFilterHasAttr, nil, 1231, 1486, types.OpPostMul, ""}, // overloadShieldBonus mul overloadBonusMultiplier [has overloadShieldBonus]
+	// 4044 systemOverloadSpeedFactor
+	{4044, sysRecvModules, sysFilterHasAttr, nil, 1223, 1486, types.OpPostMul, ""}, // overloadSpeedFactorBonus mul overloadBonusMultiplier [has overloadSpeedFactorBonus]
+	// 4045 systemSmartBombRange
+	{4045, sysRecvModules, sysFilterGroup, []int{72}, 99, 1487, types.OpPostMul, ""}, // empFieldRange mul empFieldRangeMultiplier [Smart Bomb]
+	// 4046 systemSmartBombEmDamage
+	{4046, sysRecvModules, sysFilterGroup, []int{72}, 114, 1488, types.OpPostMul, ""}, // emDamage mul smartbombDamageMultiplier [Smart Bomb]
+	// 4047 systemSmartBombThermalDamage
+	{4047, sysRecvModules, sysFilterGroup, []int{72}, 118, 1488, types.OpPostMul, ""}, // thermalDamage mul smartbombDamageMultiplier [Smart Bomb]
+	// 4048 systemSmartBombKineticDamage
+	{4048, sysRecvModules, sysFilterGroup, []int{72}, 117, 1488, types.OpPostMul, ""}, // kineticDamage mul smartbombDamageMultiplier [Smart Bomb]
+	// 4049 systemSmartBombExplosiveDamage
+	{4049, sysRecvModules, sysFilterGroup, []int{72}, 116, 1488, types.OpPostMul, ""}, // explosiveDamage mul smartbombDamageMultiplier [Smart Bomb]
+	// 4054 systemSmallEnergyDamage
+	{4054, sysRecvModules, sysFilterSkill, []int{3303}, 64, 1493, types.OpPostMul, "default"}, // damageMultiplier mul smallWeaponDamageMultiplier [Small Energy Turret]
+	// 4055 systemSmallProjectileDamage
+	{4055, sysRecvModules, sysFilterSkill, []int{3302}, 64, 1493, types.OpPostMul, "default"}, // damageMultiplier mul smallWeaponDamageMultiplier [Small Projectile Turret]
+	// 4056 systemSmallHybridDamage
+	{4056, sysRecvModules, sysFilterSkill, []int{3301}, 64, 1493, types.OpPostMul, "default"}, // damageMultiplier mul smallWeaponDamageMultiplier [Small Hybrid Turret]
+	// 4057 systemRocketEmDamage
+	{4057, sysRecvCharges, sysFilterSkill, []int{3320}, 114, 1493, types.OpPostMul, "postMul"}, // emDamage mul smallWeaponDamageMultiplier [Rockets]
+	// 4058 systemRocketExplosiveDamage
+	{4058, sysRecvCharges, sysFilterSkill, []int{3320}, 116, 1493, types.OpPostMul, "postMul"}, // explosiveDamage mul smallWeaponDamageMultiplier [Rockets]
+	// 4059 systemRocketKineticDamage
+	{4059, sysRecvCharges, sysFilterSkill, []int{3320}, 117, 1493, types.OpPostMul, "postMul"}, // kineticDamage mul smallWeaponDamageMultiplier [Rockets]
+	// 4060 systemRocketThermalDamage
+	{4060, sysRecvCharges, sysFilterSkill, []int{3320}, 118, 1493, types.OpPostMul, "postMul"}, // thermalDamage mul smallWeaponDamageMultiplier [Rockets]
+	// 4061 systemStandardMissileThermalDamage
+	{4061, sysRecvCharges, sysFilterSkill, []int{3321}, 118, 1493, types.OpPostMul, "postMul"}, // thermalDamage mul smallWeaponDamageMultiplier [Light Missiles]
+	// 4062 systemStandardMissileEmDamage
+	{4062, sysRecvCharges, sysFilterSkill, []int{3321}, 114, 1493, types.OpPostMul, "postMul"}, // emDamage mul smallWeaponDamageMultiplier [Light Missiles]
+	// 4063 systemStandardMissileExplosiveDamage
+	{4063, sysRecvCharges, sysFilterSkill, []int{3321}, 116, 1493, types.OpPostMul, "postMul"}, // explosiveDamage mul smallWeaponDamageMultiplier [Light Missiles]
+	// 4086 systemArmorRepairAmount
+	{4086, sysRecvModules, sysFilterSkill, []int{3393, 21803}, 84, 1495, types.OpPostMul, "postMul"}, // armorDamageAmount mul armorDamageAmountMultiplier [Repair Systems / Capital Repair Systems]
+	// 4088 systemArmorRemoteRepairAmount
+	{4088, sysRecvModules, sysFilterSkill, []int{16069, 24568}, 84, 1498, types.OpPostMul, "postMul"}, // armorDamageAmount mul armorDamageAmountMultiplierRemote [Remote Armor Repair Systems / Capital Remote Armor Repair Systems]
+	// 4089 systemShieldRemoteRepairAmount
+	{4089, sysRecvModules, sysFilterSkill, []int{3422, 24571}, 68, 1497, types.OpPostMul, "postMul"}, // shieldBonus mul shieldBonusMultiplierRemote [Shield Emission Systems / Capital Shield Emission Systems]
+	// 4090 systemCapacitorCapacity
+	{4090, sysRecvShip, sysFilterAll, nil, 482, 1499, types.OpPostMul, ""}, // capacitorCapacity mul capacitorCapacityMultiplierSystem
+	// 4091 systemCapacitorRecharge
+	{4091, sysRecvShip, sysFilterAll, nil, 55, 1500, types.OpPostMul, ""}, // rechargeRate mul rechargeRateMultiplier
+	// 4135 systemShieldEmResistance
+	{4135, sysRecvShip, sysFilterAll, nil, 271, 1489, types.OpPostPercent, "default"}, // shieldEmDamageResonance boost shieldEmDamageResistanceBonus
+	// 4136 systemShieldExplosiveResistance
+	{4136, sysRecvShip, sysFilterAll, nil, 272, 1490, types.OpPostPercent, "default"}, // shieldExplosiveDamageResonance boost shieldExplosiveDamageResistanceBonus
+	// 4137 systemShieldKineticResistance
+	{4137, sysRecvShip, sysFilterAll, nil, 273, 1491, types.OpPostPercent, "default"}, // shieldKineticDamageResonance boost shieldKineticDamageResistanceBonus
+	// 4138 systemShieldThermalResistance
+	{4138, sysRecvShip, sysFilterAll, nil, 274, 1492, types.OpPostPercent, "default"}, // shieldThermalDamageResonance boost shieldThermalDamageResistanceBonus
+	// 4280 systemAgility
+	{4280, sysRecvShip, sysFilterAll, nil, 70, 169, types.OpPostMul, "default"}, // agility mul agilityMultiplier
+	// 4728 OffensiveDefensiveReduction
+	{4728, sysRecvCharges, sysFilterSkill, []int{3319}, 114, 1686, types.OpPostPercent, ""}, // emDamage boost systemEffectDamageReduction [Missile Launcher Operation]
+	{4728, sysRecvModules, sysFilterGroup, []int{72}, 114, 1686, types.OpPostPercent, ""},   // emDamage boost systemEffectDamageReduction [Smart Bomb]
+	{4728, sysRecvShip, sysFilterAll, nil, 267, 1465, types.OpPostPercent, ""},              // armorEmDamageResonance boost armorEmDamageResistanceBonus
+	{4728, sysRecvShip, sysFilterAll, nil, 271, 1489, types.OpPostPercent, ""},              // shieldEmDamageResonance boost shieldEmDamageResistanceBonus
+	{4728, sysRecvCharges, sysFilterSkill, []int{3319}, 118, 1686, types.OpPostPercent, ""}, // thermalDamage boost systemEffectDamageReduction [Missile Launcher Operation]
+	{4728, sysRecvModules, sysFilterGroup, []int{72}, 118, 1686, types.OpPostPercent, ""},   // thermalDamage boost systemEffectDamageReduction [Smart Bomb]
+	{4728, sysRecvShip, sysFilterAll, nil, 270, 1467, types.OpPostPercent, ""},              // armorThermalDamageResonance boost armorThermalDamageResistanceBonus
+	{4728, sysRecvShip, sysFilterAll, nil, 274, 1492, types.OpPostPercent, ""},              // shieldThermalDamageResonance boost shieldThermalDamageResistanceBonus
+	{4728, sysRecvCharges, sysFilterSkill, []int{3319}, 117, 1686, types.OpPostPercent, ""}, // kineticDamage boost systemEffectDamageReduction [Missile Launcher Operation]
+	{4728, sysRecvModules, sysFilterGroup, []int{72}, 117, 1686, types.OpPostPercent, ""},   // kineticDamage boost systemEffectDamageReduction [Smart Bomb]
+	{4728, sysRecvShip, sysFilterAll, nil, 269, 1466, types.OpPostPercent, ""},              // armorKineticDamageResonance boost armorKineticDamageResistanceBonus
+	{4728, sysRecvShip, sysFilterAll, nil, 273, 1491, types.OpPostPercent, ""},              // shieldKineticDamageResonance boost shieldKineticDamageResistanceBonus
+	{4728, sysRecvCharges, sysFilterSkill, []int{3319}, 116, 1686, types.OpPostPercent, ""}, // explosiveDamage boost systemEffectDamageReduction [Missile Launcher Operation]
+	{4728, sysRecvModules, sysFilterGroup, []int{72}, 116, 1686, types.OpPostPercent, ""},   // explosiveDamage boost systemEffectDamageReduction [Smart Bomb]
+	{4728, sysRecvShip, sysFilterAll, nil, 268, 1468, types.OpPostPercent, ""},              // armorExplosiveDamageResonance boost armorExplosiveDamageResistanceBonus
+	{4728, sysRecvShip, sysFilterAll, nil, 272, 1490, types.OpPostPercent, ""},              // shieldExplosiveDamageResonance boost shieldExplosiveDamageResistanceBonus
+	{4728, sysRecvDrones, sysFilterAll, nil, 64, 1686, types.OpPostPercent, ""},             // damageMultiplier boost systemEffectDamageReduction
+	{4728, sysRecvModules, sysFilterSkill, []int{3300}, 64, 1686, types.OpPostPercent, ""},  // damageMultiplier boost systemEffectDamageReduction [Gunnery]
+	// 4906 systemDamageFighters
+	{4906, sysRecvFighters, sysFilterSkill, []int{23069}, 64, 1482, types.OpPostMul, "postMul"}, // damageMultiplier mul damageMultiplierMultiplier [Fighters]
+	// 4961 systemShieldRepairAmountShieldSkills
+	{4961, sysRecvModules, sysFilterSkill, []int{3416, 21802}, 68, 1496, types.OpPostMul, "postMul"}, // shieldBonus mul shieldBonusMultiplier [Shield Operation / Capital Shield Operation]
+	// 5440 systemStandardMissileKineticDamage
+	{5440, sysRecvCharges, sysFilterSkill, []int{3321}, 117, 1493, types.OpPostMul, "postMul"}, // kineticDamage mul smallWeaponDamageMultiplier [Light Missiles]
+	// 5912 systemRemoteCapTransmitterAmount
+	{5912, sysRecvModules, sysFilterGroup, []int{67}, 90, 1840, types.OpPostMul, "postMul"}, // powerTransferAmount mul energyTransferAmountBonus [Remote Capacitor Transmitter]
+	// 5913 systemArmorHP
+	{5913, sysRecvShip, sysFilterAll, nil, 265, 148, types.OpPostMul, ""}, // armorHP mul armorHPMultiplier
+	// 5914 systemEnergyNeutMultiplier
+	{5914, sysRecvModules, sysFilterGroup, []int{71}, 97, 1966, types.OpPostMul, "postMul"}, // energyNeutralizerAmount mul energyWarfareStrengthMultiplier [Energy Neutralizer]
+	// 5915 systemEnergyVampireMultiplier
+	{5915, sysRecvModules, sysFilterGroup, []int{68}, 90, 1966, types.OpPostMul, "postMul"}, // powerTransferAmount mul energyWarfareStrengthMultiplier [Energy Nosferatu]
+	// 5916 systemDamageExplosiveBombs
+	{5916, sysRecvCharges, sysFilterSkill, []int{28073}, 116, 1488, types.OpPostMul, "postMul"}, // explosiveDamage mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5917 systemDamageKineticBombs
+	{5917, sysRecvCharges, sysFilterSkill, []int{28073}, 117, 1488, types.OpPostMul, "postMul"}, // kineticDamage mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5918 systemDamageThermalBombs
+	{5918, sysRecvCharges, sysFilterSkill, []int{28073}, 118, 1488, types.OpPostMul, "postMul"}, // thermalDamage mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5919 systemDamageEMBombs
+	{5919, sysRecvCharges, sysFilterSkill, []int{28073}, 114, 1488, types.OpPostMul, "postMul"}, // emDamage mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5920 systemAoeCloudSize
+	{5920, sysRecvCharges, sysFilterSkill, []int{3319}, 654, 1967, types.OpPostMul, "postMul"}, // aoeCloudSize mul aoeCloudSizeMultiplier [Missile Launcher Operation]
+	// 5921 systemTargetPainterMultiplier
+	{5921, sysRecvModules, sysFilterSkill, []int{19921}, 554, 1968, types.OpPostMul, "postMul"}, // signatureRadiusBonus mul targetPainterStrengthMultiplier [Target Painting]
+	// 5922 systemWebifierStrengthMultiplier
+	{5922, sysRecvModules, sysFilterGroup, []int{65}, 20, 1969, types.OpPostMul, "postMul"}, // speedFactor mul stasisWebStrengthMultiplier [Stasis Web]
+	// 5923 systemNeutBombs
+	{5923, sysRecvCharges, sysFilterSkill, []int{28073}, 97, 1488, types.OpPostMul, "postMul"}, // energyNeutralizerAmount mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5924 systemGravimetricECMBomb
+	{5924, sysRecvCharges, sysFilterSkill, []int{28073}, 238, 1488, types.OpPostMul, "postMul"}, // scanGravimetricStrengthBonus mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5925 systemLadarECMBomb
+	{5925, sysRecvCharges, sysFilterSkill, []int{28073}, 239, 1488, types.OpPostMul, "postMul"}, // scanLadarStrengthBonus mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5926 systemMagnetrometricECMBomb
+	{5926, sysRecvCharges, sysFilterSkill, []int{28073}, 240, 1488, types.OpPostMul, "postMul"}, // scanMagnetometricStrengthBonus mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5927 systemRadarECMBomb
+	{5927, sysRecvCharges, sysFilterSkill, []int{28073}, 241, 1488, types.OpPostMul, "postMul"}, // scanRadarStrengthBonus mul smartbombDamageMultiplier [Bomb Deployment]
+	// 5929 systemDroneTracking
+	{5929, sysRecvDrones, sysFilterAll, nil, 160, 244, types.OpPostMul, "postMul"}, // trackingSpeed mul trackingSpeedMultiplier
+	// 6164 systemMaxVelocityPercentage
+	{6164, sysRecvShip, sysFilterAll, nil, 37, 20, types.OpPostPercent, "default"}, // maxVelocity boost speedFactor
+	// 7111 systemSmallPrecursorTurretDamage
+	{7111, sysRecvModules, sysFilterSkill, []int{47870}, 64, 1493, types.OpPostMul, "default"}, // damageMultiplier mul smallWeaponDamageMultiplier [Small Precursor Weapon]
+	// 7193 systemMiningCycleTimeBonus
+	{7193, sysRecvModules, sysFilterSkill, []int{3386}, 73, 203, types.OpPostPercent, ""}, // duration boost miningDurationMultiplier [Mining]
+	// 7202 systemDroneSpeedBonusPercent
+	{7202, sysRecvDrones, sysFilterSkill, []int{3436}, 37, 591, types.OpPostPercent, "default"}, // maxVelocity boost droneMaxVelocityBonus [Drones]
+	// 7203 systemDroneDamageBonusPercent
+	{7203, sysRecvDrones, sysFilterSkill, []int{3436}, 64, 1255, types.OpPostPercent, "default"}, // damageMultiplier boost droneDamageBonus [Drones]
+	// 7223 systemAgilityBonusPercentItem
+	{7223, sysRecvShip, sysFilterAll, nil, 70, 151, types.OpPostPercent, "default"}, // agility boost agilityBonus
+	// 7227 systemHullHPBonusPercentItem
+	{7227, sysRecvShip, sysFilterAll, nil, 9, 327, types.OpPostPercent, ""}, // hp boost hullHpBonus
+	// 7237 systemWarpSpeedBonus
+	{7237, sysRecvShip, sysFilterAll, nil, 600, 601, types.OpPostPercent, "default"}, // warpSpeedMultiplier boost warpSpeedBonus
+	// 8020 systemWarpSpeedAddition
+	{8020, sysRecvShip, sysFilterAll, nil, 600, 1950, types.OpModAdd, ""}, // warpSpeedMultiplier increase warpSpeedAdd
+	// 8076 systemHullThermalResistance
+	{8076, sysRecvShip, sysFilterAll, nil, 110, 987, types.OpPostPercent, "default"}, // thermalDamageResonance boost thermalDamageResistanceBonus
+	// 8082 systemScanResolutionBonus
+	{8082, sysRecvShip, sysFilterAll, nil, 564, 566, types.OpPostPercent, "default"}, // scanResolution boost scanResolutionBonus
+	// 8099 systemHeatDamageBonus
+	{8099, sysRecvModules, sysFilterHasAttr, nil, 1211, 1229, types.OpPostPercent, ""}, // heatDamage boost thermodynamicsHeatDamage [has heatDamage]
+	// 8111 systemElectricalStorm
+	{8111, sysRecvShip, sysFilterAll, nil, 2454, 2454, types.OpModAdd, ""},                          // disallowCloaking increase disallowCloaking
+	{8111, sysRecvCharges, sysFilterSkill, []int{3412}, 1371, 3095, types.OpPostPercent, "default"}, // baseSensorStrength boost scanProbeStrengthBonus [Astrometrics]
+	{8111, sysRecvModules, sysFilterSkill, []int{13278}, 1909, 1915, types.OpModAdd, ""},            // virusCoherence increase virusCoherenceBonus [Archaeology]
+	{8111, sysRecvModules, sysFilterSkill, []int{21718}, 1909, 1915, types.OpModAdd, ""},            // virusCoherence increase virusCoherenceBonus [Hacking]
+	{8111, sysRecvShip, sysFilterAll, nil, 271, 1489, types.OpPostPercent, "default"},               // shieldEmDamageResonance boost shieldEmDamageResistanceBonus
+	{8111, sysRecvShip, sysFilterAll, nil, 267, 1465, types.OpPostPercent, "default"},               // armorEmDamageResonance boost armorEmDamageResistanceBonus
+	{8111, sysRecvShip, sysFilterAll, nil, 113, 984, types.OpPostPercent, "default"},                // emDamageResonance boost emDamageResistanceBonus
+	{8111, sysRecvShip, sysFilterAll, nil, 55, 1500, types.OpPostMul, ""},                           // rechargeRate mul rechargeRateMultiplier
+	// 8112 systemExoticStorm
+	{8112, sysRecvModules, sysFilterSkill, []int{3393, 21803}, 73, 3098, types.OpPostPercent, ""}, // duration boost armorRepairDurationBonus [Repair Systems / Capital Repair Systems]
+	{8112, sysRecvModules, sysFilterSkill, []int{3416, 21802}, 73, 3099, types.OpPostPercent, ""}, // duration boost shieldBoosterDurationBonus [Shield Operation / Capital Shield Operation]
+	{8112, sysRecvModules, sysFilterSkill, []int{3386}, 73, 203, types.OpPostPercent, ""},         // duration boost miningDurationMultiplier [Mining]
+	{8112, sysRecvShip, sysFilterAll, nil, 600, 601, types.OpPostPercent, "default"},              // warpSpeedMultiplier boost warpSpeedBonus
+	{8112, sysRecvShip, sysFilterAll, nil, 564, 566, types.OpPostPercent, "default"},              // scanResolution boost scanResolutionBonus
+	{8112, sysRecvShip, sysFilterAll, nil, 273, 1491, types.OpPostPercent, "default"},             // shieldKineticDamageResonance boost shieldKineticDamageResistanceBonus
+	{8112, sysRecvShip, sysFilterAll, nil, 269, 1466, types.OpPostPercent, "default"},             // armorKineticDamageResonance boost armorKineticDamageResistanceBonus
+	{8112, sysRecvShip, sysFilterAll, nil, 109, 986, types.OpPostPercent, "default"},              // kineticDamageResonance boost kineticDamageResistanceBonus
+	// 8113 systemGammaStorm
+	{8113, sysRecvModules, sysFilterSkill, []int{3422, 24571}, 68, 1497, types.OpPostMul, "postMul"},  // shieldBonus mul shieldBonusMultiplierRemote [Shield Emission Systems / Capital Shield Emission Systems]
+	{8113, sysRecvModules, sysFilterSkill, []int{16069, 24568}, 84, 1498, types.OpPostMul, "postMul"}, // armorDamageAmount mul armorDamageAmountMultiplierRemote [Remote Armor Repair Systems / Capital Remote Armor Repair Systems]
+	{8113, sysRecvShip, sysFilterAll, nil, 263, 146, types.OpPostMul, ""},                             // shieldCapacity mul shieldCapacityMultiplier
+	{8113, sysRecvShip, sysFilterAll, nil, 482, 1499, types.OpPostMul, ""},                            // capacitorCapacity mul capacitorCapacityMultiplierSystem
+	{8113, sysRecvShip, sysFilterAll, nil, 552, 652, types.OpPostMul, "postMul"},                      // signatureRadius mul signatureRadiusMultiplier
+	{8113, sysRecvShip, sysFilterAll, nil, 272, 1490, types.OpPostPercent, "default"},                 // shieldExplosiveDamageResonance boost shieldExplosiveDamageResistanceBonus
+	{8113, sysRecvShip, sysFilterAll, nil, 268, 1468, types.OpPostPercent, "default"},                 // armorExplosiveDamageResonance boost armorExplosiveDamageResistanceBonus
+	{8113, sysRecvShip, sysFilterAll, nil, 111, 985, types.OpPostPercent, "default"},                  // explosiveDamageResonance boost explosiveDamageResistanceBonus
+	// 8114 systemPlasmaStorm
+	{8114, sysRecvModules, sysFilterSkill, []int{3300}, 64, 1482, types.OpPostMul, "default"},     // damageMultiplier mul damageMultiplierMultiplier [Gunnery]
+	{8114, sysRecvCharges, sysFilterSkill, []int{3319}, 114, 1482, types.OpPostMul, "postMul"},    // emDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	{8114, sysRecvCharges, sysFilterSkill, []int{3319}, 116, 1482, types.OpPostMul, "postMul"},    // explosiveDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	{8114, sysRecvCharges, sysFilterSkill, []int{3319}, 117, 1482, types.OpPostMul, "postMul"},    // kineticDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	{8114, sysRecvCharges, sysFilterSkill, []int{3319}, 118, 1482, types.OpPostMul, "postMul"},    // thermalDamage mul damageMultiplierMultiplier [Missile Launcher Operation]
+	{8114, sysRecvDrones, sysFilterSkill, []int{3436}, 64, 1482, types.OpPostMul, "postMul"},      // damageMultiplier mul damageMultiplierMultiplier [Drones]
+	{8114, sysRecvFighters, sysFilterSkill, []int{23069}, 64, 1482, types.OpPostMul, "postMul"},   // damageMultiplier mul damageMultiplierMultiplier [Fighters]
+	{8114, sysRecvModules, sysFilterSkill, []int{3300}, 160, 244, types.OpPostMul, "postMul"},     // trackingSpeed mul trackingSpeedMultiplier [Gunnery]
+	{8114, sysRecvDrones, sysFilterAll, nil, 160, 244, types.OpPostMul, "postMul"},                // trackingSpeed mul trackingSpeedMultiplier
+	{8114, sysRecvFighters, sysFilterSkill, []int{23069}, 2234, 1967, types.OpPostMul, "postMul"}, // fighterAbilityAttackMissileExplosionRadius mul aoeCloudSizeMultiplier [Fighters]
+	{8114, sysRecvFighters, sysFilterSkill, []int{23069}, 2125, 1967, types.OpPostMul, "postMul"}, // fighterAbilityMissilesExplosionRadius mul aoeCloudSizeMultiplier [Fighters]
+	{8114, sysRecvShip, sysFilterAll, nil, 265, 148, types.OpPostMul, ""},                         // armorHP mul armorHPMultiplier
+	{8114, sysRecvCharges, sysFilterSkill, []int{3319}, 654, 1967, types.OpPostMul, "postMul"},    // aoeCloudSize mul aoeCloudSizeMultiplier [Missile Launcher Operation]
+	{8114, sysRecvShip, sysFilterAll, nil, 274, 1492, types.OpPostPercent, "default"},             // shieldThermalDamageResonance boost shieldThermalDamageResistanceBonus
+	{8114, sysRecvShip, sysFilterAll, nil, 270, 1467, types.OpPostPercent, "default"},             // armorThermalDamageResonance boost armorThermalDamageResistanceBonus
+	{8114, sysRecvShip, sysFilterAll, nil, 110, 987, types.OpPostPercent, "default"},              // thermalDamageResonance boost thermalDamageResistanceBonus
+	// 11445 systemSensorStrengthBonus
+	{11445, sysRecvShip, sysFilterAll, nil, 211, 1851, types.OpPostPercent, "default"}, // scanGravimetricStrength boost sensorStrengthBonus
+	{11445, sysRecvShip, sysFilterAll, nil, 209, 1851, types.OpPostPercent, "default"}, // scanLadarStrength boost sensorStrengthBonus
+	{11445, sysRecvShip, sysFilterAll, nil, 210, 1851, types.OpPostPercent, "default"}, // scanMagnetometricStrength boost sensorStrengthBonus
+	{11445, sysRecvShip, sysFilterAll, nil, 208, 1851, types.OpPostPercent, "default"}, // scanRadarStrength boost sensorStrengthBonus
+	// 11946 systemSmallUpwellTurretDamage
+	{11946, sysRecvModules, sysFilterSkill, []int{55034}, 64, 1493, types.OpPostMul, "default"}, // damageMultiplier mul smallWeaponDamageMultiplier [Small Vorton Projector]
+	// 11947 systemUpwellAoeCloudSize
+	{11947, sysRecvModules, sysFilterSkill, []int{55033}, 654, 1967, types.OpPostMul, "postMul"}, // aoeCloudSize mul aoeCloudSizeMultiplier [Vorton Projector Operation]
+	// 11948 systemUpwellDamageMultiplier
+	{11948, sysRecvModules, sysFilterSkill, []int{55033}, 64, 1482, types.OpPostMul, "postMul"}, // damageMultiplier mul damageMultiplierMultiplier [Vorton Projector Operation]
+	// 11953 systemUpwellAoeVelocity
+	{11953, sysRecvModules, sysFilterSkill, []int{55033}, 653, 1483, types.OpPostMul, "postMul"}, // aoeVelocity mul aoeVelocityMultiplier [Vorton Projector Operation]
+	// 13098 systemCryostormOverloadBonus
+	{13098, sysRecvModules, sysFilterGroup, []int{5140}, 6543, 6548, types.OpModAdd, ""}, // rigCryostormOverloadBonus increase systemCryostormOverloadBonus [Rig Synchronizer]
+}
+
+// SystemEffectNoPyfaHandler: effetti presenti sui beacon dell'SDE per cui pyfa non ha un handler in
+// effects.py (nessun effetto in pyfa, quindi nessuno qui): 3698 dungeonMaxTargetingRangeShip,
+// 3794 dungeonMaxVelocityModifier, 3795 dungeonMiningLaserDurationBonus, 3796 dungeonTurretTrackingBonus.
+var SystemEffectNoPyfaHandler = []int{3698, 3794, 3795, 3796}
+
+// SystemEffectHasRow: l'effetto ha almeno una riga in systemEffectRows (test di copertura dei beacon).
+func SystemEffectHasRow(effectID int) bool {
+	for i := range systemEffectRows {
+		if systemEffectRows[i].effectID == effectID {
 			return true
 		}
 	}
 	return false
 }
 
-type receiver int
-
-const (
-	recvShip receiver = iota
-	recvTurrets
-	recvMissiles
-	recvMissileCharges
-	recvSmartbombs
-	recvShieldBoosters
-	recvArmorRepairers
-	recvRemoteShieldTransfer
-	recvRemoteArmorRep
-	recvEnergyNeut
-	recvEnergyNos
-	recvWebifiers
-	recvTargetPainters
-	recvDrones
-)
-
-type systemEffectSpec struct {
-	beaconAttr int
-	receiver   receiver
-	targetAttr int
-	operation  types.ModifierOperation
-}
-
-// systemEffectSpecs: SYSTEM_EFFECT_SPECS nello stesso ordine.
-var systemEffectSpecs = []systemEffectSpec{
-	{1465, recvShip, 267, types.OpPostPercent},
-	{1466, recvShip, 269, types.OpPostPercent},
-	{1467, recvShip, 270, types.OpPostPercent},
-	{1468, recvShip, 268, types.OpPostPercent},
-	{1489, recvShip, 271, types.OpPostPercent},
-	{1490, recvShip, 272, types.OpPostPercent},
-	{1491, recvShip, 273, types.OpPostPercent},
-	{1492, recvShip, 274, types.OpPostPercent},
-	{984, recvShip, 113, types.OpPostPercent},
-	{985, recvShip, 111, types.OpPostPercent},
-	{986, recvShip, 109, types.OpPostPercent},
-	{987, recvShip, 110, types.OpPostPercent},
-	{146, recvShip, 263, types.OpPostMul},
-	{148, recvShip, 265, types.OpPostMul},
-	{169, recvShip, 70, types.OpPostMul},
-	{237, recvShip, 76, types.OpPostMul},
-	{652, recvShip, 552, types.OpPostMul},
-	{1499, recvShip, 482, types.OpPostMul},
-	{1500, recvShip, 55, types.OpPostMul},
-	{1840, recvShip, 479, types.OpPostMul},
-	{327, recvShip, 9, types.OpPostPercent},
-	{151, recvShip, 70, types.OpPostPercent},
-	{309, recvShip, 76, types.OpPostPercent},
-	{566, recvShip, 564, types.OpPostPercent},
-	{601, recvShip, 600, types.OpPostPercent},
-	{1950, recvShip, 600, types.OpModAdd},
-	{1851, recvShip, 208, types.OpPostPercent},
-	{20, recvShip, 37, types.OpPostPercent},
-	{306, recvShip, 37, types.OpPostPercent},
-	{1482, recvTurrets, 64, types.OpPostMul},
-	{244, recvTurrets, 160, types.OpPostMul},
-	{767, recvTurrets, 160, types.OpPostPercent},
-	{1469, recvMissileCharges, 37, types.OpPostMul},
-	{1470, recvMissileCharges, 281, types.OpPostMul},
-	{1483, recvMissileCharges, 653, types.OpPostMul},
-	{1967, recvMissileCharges, 654, types.OpPostMul},
-	{1487, recvSmartbombs, 97, types.OpPostMul},
-	{1488, recvSmartbombs, 114, types.OpPostMul},
-	{1488, recvSmartbombs, 116, types.OpPostMul},
-	{1488, recvSmartbombs, 117, types.OpPostMul},
-	{1488, recvSmartbombs, 118, types.OpPostMul},
-	{1495, recvArmorRepairers, 84, types.OpPostMul},
-	{1496, recvShieldBoosters, 68, types.OpPostMul},
-	{1497, recvRemoteShieldTransfer, 68, types.OpPostMul},
-	{1498, recvRemoteArmorRep, 84, types.OpPostMul},
-	{1966, recvEnergyNeut, 97, types.OpPostMul},
-	{1966, recvEnergyNos, 97, types.OpPostMul},
-	{1968, recvTargetPainters, 554, types.OpPostMul},
-	{1969, recvWebifiers, 20, types.OpPostMul},
-	{591, recvDrones, 37, types.OpPostPercent},
-	{1255, recvDrones, 64, types.OpPostPercent},
-	{1485, recvShip, 1211, types.OpPostMul},
-	{1229, recvShip, 1211, types.OpPostPercent},
-}
-
-// receiverPredicate: RECEIVER_PREDICATES (ship, missileCharges e drones sono gestiti a parte: sempre false).
-func receiverPredicate(r receiver, m *ItemState) bool {
-	switch r {
-	case recvTurrets:
-		for _, eid := range m.EffectIDs.Values() {
-			if eid == 10 || eid == 34 || eid == 6995 || eid == 8037 {
+func sysEffMatches(row *systemEffectRow, item *ItemState) bool {
+	switch row.filter {
+	case sysFilterSkill:
+		for _, id := range row.filterIDs {
+			if ItemRequiresSkill(item, id) {
 				return true
 			}
 		}
 		return false
-	case recvMissiles:
-		return m.EffectIDs.Has(9) || m.EffectIDs.Has(101)
-	case recvSmartbombs:
-		return m.GroupID == smartBombGroupId
-	case recvShieldBoosters:
-		return intersects(m.EffectIDs, shieldBoosterEffectIds)
-	case recvArmorRepairers:
-		return intersects(m.EffectIDs, armorRepairerEffectIds)
-	case recvRemoteShieldTransfer:
-		return intersects(m.EffectIDs, remoteShieldXferEffectIds)
-	case recvRemoteArmorRep:
-		return intersects(m.EffectIDs, remoteArmorRepEffectIds)
-	case recvEnergyNeut:
-		return intersects(m.EffectIDs, energyNeutralizerEffectIds)
-	case recvEnergyNos:
-		return intersects(m.EffectIDs, energyNosferatuEffectIds)
-	case recvWebifiers:
-		return intersects(m.EffectIDs, stasisWebEffectIds)
-	case recvTargetPainters:
-		return intersects(m.EffectIDs, targetPainterEffectIds)
+	case sysFilterGroup:
+		return item.GroupID == row.filterIDs[0]
+	case sysFilterHasAttr:
+		return item.HasAttr(row.targetAttr)
 	}
-	return false
+	return true
 }
 
-func intersects(a, b *intSet) bool {
-	for i := 0; i < a.Len(); i++ {
-		if b.Has(a.At(i)) {
-			return true
-		}
-	}
-	return false
-}
-
-// ApplyLegacySystemEffect applica gli effetti di sistema (Incursion/Triglavian/Drifter/Wormhole) del
-// beacon scelto. beaconTypeID nil o 0 = nessun beacon.
+// ApplyLegacySystemEffect applica gli effetti del beacon scelto (beaconTypeID nil o 0 = nessuno). Va
+// chiamato PRIMA di skill e moduli: in pyfa gli effetti del beacon girano a runTime 'early', prima degli
+// effetti 'normal' che leggono gli attributi che modificano (bonus di surriscaldamento del Red Giant).
 func ApplyLegacySystemEffect(ctx *FitContext, beaconTypeID *int) {
 	if beaconTypeID == nil || *beaconTypeID == 0 {
 		return
@@ -1619,94 +2027,67 @@ func ApplyLegacySystemEffect(ctx *FitContext, beaconTypeID *int) {
 	for _, a := range beacon.Attributes {
 		beaconAttrs[a.ID] = a.V
 	}
-	ship := ctx.Ship
+	// getModifiedItemAttr di pyfa: attributo assente = defaultValue dell'SDE, poi 0.
+	read := func(id int) float64 {
+		if v, ok := beaconAttrs[id]; ok {
+			return v
+		}
+		if a, ok := ctx.Dataset.Attributes.Get(id); ok {
+			return a.DefaultValue
+		}
+		return 0
+	}
 	sourceID := fmt.Sprintf("beacon:%d", *beaconTypeID)
 
-	for _, spec := range systemEffectSpecs {
-		raw, ok := beaconAttrs[spec.beaconAttr]
-		if !ok || raw == 0 {
-			continue
-		}
-		value := raw
-		if spec.operation == types.OpPostPercent {
-			value = raw / 100
-		}
-		a := aff("module", sourceID, spec.operation, value, nil)
-		switch spec.receiver {
-		case recvShip:
-			ship.AddAffliction(spec.targetAttr, a, 0)
-			continue
-		case recvDrones:
-			for _, d := range ctx.Drones {
-				d.AddAffliction(spec.targetAttr, a, 0)
-			}
-			continue
-		case recvMissileCharges:
-			for _, m := range ctx.Modules {
-				if m.Charge == nil {
-					continue
-				}
-				if !m.EffectIDs.Has(9) && !m.EffectIDs.Has(101) {
-					continue
-				}
-				m.Charge.AddAffliction(spec.targetAttr, a, 0)
-			}
-			continue
-		}
-		for _, m := range ctx.Modules {
-			if !receiverPredicate(spec.receiver, m) {
+	for _, eRef := range beacon.Effects {
+		for i := range systemEffectRows {
+			row := &systemEffectRows[i]
+			if row.effectID != eRef.ID {
 				continue
 			}
-			m.AddAffliction(spec.targetAttr, a, 0)
-		}
-	}
-
-	damageAttrs := [4]int{114, 116, 117, 118}
-	for _, beaconAttrID := range [2]int{1686, 203} {
-		reduction := beaconAttrs[beaconAttrID]
-		if reduction == 0 {
-			continue
-		}
-		a := aff("module", sourceID, types.OpPostPercent, reduction/100, nil)
-		for _, m := range ctx.Modules {
-			if m.GroupID == smartBombGroupId {
-				for _, attr := range damageAttrs {
-					m.AddAffliction(attr, a, 0)
-				}
-				continue
+			value := read(row.sourceAttr)
+			if row.operation == types.OpPostPercent {
+				value = value / 100
 			}
-			if m.Charge != nil && ItemRequiresSkill(m.Charge, skillMissileLauncherOp) {
-				for _, attr := range damageAttrs {
-					m.Charge.AddAffliction(attr, a, 0)
+			var group *string
+			if row.penaltyGroup != "" {
+				g := fmt.Sprintf("%s:%d", row.penaltyGroup, row.targetAttr)
+				group = &g
+			}
+			a := aff("module", sourceID, row.operation, value, group)
+			// Bersaglio senza l'attributo: pyfa parte dal defaultValue SDE (__calculateValue), non da 0.
+			base := 0.0
+			if at, ok := ctx.Dataset.Attributes.Get(row.targetAttr); ok {
+				base = at.DefaultValue
+			}
+			switch row.receiver {
+			case sysRecvShip:
+				ctx.Ship.AddAffliction(row.targetAttr, a, base)
+			case sysRecvModules:
+				for _, m := range ctx.Modules {
+					if sysEffMatches(row, m) {
+						m.AddAffliction(row.targetAttr, a, base)
+					}
+				}
+			case sysRecvCharges:
+				for _, m := range ctx.Modules {
+					if m.Charge != nil && sysEffMatches(row, m.Charge) {
+						m.Charge.AddAffliction(row.targetAttr, a, base)
+					}
+				}
+			case sysRecvDrones:
+				for _, d := range ctx.Drones {
+					if sysEffMatches(row, d) {
+						d.AddAffliction(row.targetAttr, a, base)
+					}
+				}
+			case sysRecvFighters:
+				for _, f := range ctx.Fighters {
+					if sysEffMatches(row, f) {
+						f.AddAffliction(row.targetAttr, a, base)
+					}
 				}
 			}
-		}
-	}
-
-	smallWeaponMul := beaconAttrs[1493]
-	if smallWeaponMul != 0 && smallWeaponMul != 1 {
-		a := aff("module", sourceID, types.OpPostMul, smallWeaponMul, nil)
-		for _, m := range ctx.Modules {
-			isSmallTurret := (m.EffectIDs.Has(10) || m.EffectIDs.Has(34) || m.EffectIDs.Has(6995)) &&
-				itemRequiresSkillOneOf(m, smallTurretSkillIds)
-			isSmallMissile := (m.EffectIDs.Has(9) || m.EffectIDs.Has(101)) &&
-				itemRequiresSkillOneOf(m, smallMissileSkillIds)
-			if isSmallTurret {
-				m.AddAffliction(64 /* damageMultiplier */, a, 0)
-			} else if isSmallMissile && m.Charge != nil {
-				for _, attr := range damageAttrs {
-					m.Charge.AddAffliction(attr, a, 0)
-				}
-			}
-		}
-	}
-
-	durationBonus := beaconAttrs[66]
-	if durationBonus != 0 {
-		a := aff("module", sourceID, types.OpPostPercent, durationBonus/100, nil)
-		for _, m := range ctx.Modules {
-			m.AddAffliction(73, a, 0)
-			m.AddAffliction(51, a, 0)
 		}
 	}
 }
@@ -1811,12 +2192,10 @@ func pyRound3(x float64) float64 {
 // (effetto 13096, stesso algoritmo sulle risonanze shield): simula il ciclo di adattamento contro il
 // profilo di danno e applica la media delle resistenze del ciclo come PreMul alla nave.
 func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
-	if damageProfile == nil {
-		return
-	}
-	if damageProfile.Em+damageProfile.Thermal+damageProfile.Kinetic+damageProfile.Explosive <= 0 {
-		return
-	}
+	// pyfa guarda prima l'override del modulo, poi il profilo del fit: la distribuzione a mano vale anche
+	// senza profilo (reactive_hardener.go).
+	adapt := damageProfile != nil &&
+		damageProfile.Em+damageProfile.Thermal+damageProfile.Kinetic+damageProfile.Explosive > 0
 	for _, mod := range ctx.Modules {
 		if !activeOrOverload(mod) {
 			continue
@@ -1832,6 +2211,9 @@ func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 			continue
 		}
 		res := reactiveHardenerLayers[layer].resonances
+		if applyManualReactive(ctx, mod, res) || !adapt {
+			continue
+		}
 		ship := ctx.Ship
 
 		// Danno ricevuto per tipo con le resistenze correnti della nave (senza la RAH).
@@ -1941,6 +2323,7 @@ func ApplyLegacyRAH(ctx *FitContext, damageProfile *types.DamageProfile) {
 			factor, tgtAttr := p[0], int(p[1])
 			ctx.Ship.AddAffliction(tgtAttr, aff("module", mod.ID, types.OpPreMul, factor, defGroup(tgtAttr)), 0)
 		}
+		mod.Reactive = &types.ReactiveHardenerState{Em: 1 - avg[0], Thermal: 1 - avg[1], Kinetic: 1 - avg[2], Explosive: 1 - avg[3]}
 	}
 }
 

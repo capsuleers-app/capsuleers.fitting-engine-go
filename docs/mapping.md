@@ -21,6 +21,14 @@ Where a change in one repo goes in the other (CONTRIBUTING.md §1). One Go file 
 | `src/stackingGroups.ts` (hand-written) | `internal/engine/stacking_groups.go` (hand-written) |
 | `src/stackingPenalised.ts` (GENERATED) | `internal/gen/stacking_penalised_gen.go` (GENERATED); shared model `generated/stacking-penalised.json` |
 | `src/derived/{offense,ehp,tank,capacitor,structure,application}.ts` | `internal/derived/{offense,ehp,tank,capacitor,structure,application}.go` |
+| `src/derived/remoteReps.ts` | `internal/derived/remote_reps.go` |
+| `src/capWarfare.ts` | `internal/engine/cap_warfare.go` |
+| `src/derived/mining.ts` | `internal/derived/mining.go` |
+| `src/derived/heat.ts` | `internal/derived/heat.go` |
+| `src/reactiveHardener.ts` | `internal/engine/reactive_hardener.go` |
+| `src/derived/bombing.ts` | `internal/derived/bombing.go` |
+| `src/graphs/{index,graphs,damage,types}.ts` (`computeGraph`) | `fitengine/graph.go` (`ComputeGraph`), `internal/graphs/{graphs,damage}.go`, `internal/types/graph.go` |
+| `src/engine.ts` `applyModifiers` | `internal/engine` `ApplyModifiers` |
 | `src/effects/{weapon,ewar}.ts` | `internal/effects/{weapon,ewar}.go` |
 | `src/fitChecks.ts` | `fitengine/checks/fit_checks.go` (+ `internal/engine/fit_checks.go` for what the engine itself needs) |
 | `src/skillCheck.ts` | `fitengine/checks/skill_check.go` |
@@ -44,6 +52,7 @@ Where a change in one repo goes in the other (CONTRIBUTING.md §1). One Go file 
 | `scripts/build-stacking-registry.mjs` (`npm run stacking:build`) | `tools/stacking` |
 | `test/diff/run-diff.mjs`, `stat-schema.mjs` (`npm run diff`) | `tools/diff/main.go`, `schema.go` |
 | `test/diff/fit-generator.mjs`, `fit-sources.mjs` | `tools/diff/generator.go`, `sources.go` |
+| `test/parity-ext/graphs.mjs` (in `npm run test:pyfa`), `npm run diff -- --write-graphs` | `tools/diff/graphs.go`, `graphs_test.go` (`TestParityGraphs`), `-write-graphs` |
 | `test/diff/known-diffs.mjs` | `test/diff/known-diffs.json` |
 | `scripts/recalibrate-pyfa-pin.mjs` (`npm run diff:recalibrate`) | `tools/diff -recalibrate` (`tools/diff/knowndiffs.go`) |
 | `scripts/check-pyfa-drift.mjs` + `scripts/effects-snapshot.json` (`npm run drift`) | `tools/drift` + `tools/drift/effects-snapshot.json` |

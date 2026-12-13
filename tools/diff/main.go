@@ -22,6 +22,7 @@
 //	go run ./tools/diff -dump-corpus=c.json    # write the corpus (oracle specs) and stop
 //	go run ./tools/diff -source=scenarios      # parity-ext scenarios (test/parity-ext, not in `all` yet)
 //	go run ./tools/diff -write-ext             # regenerate test/parity-ext/fixtures-ext.json from the oracle
+//	go run ./tools/diff -write-graphs          # regenerate test/parity-ext/fixtures-graphs.json from the oracle
 //
 // $PYFA_DIR overrides the oracle location (default .pyfa).
 package main
@@ -56,6 +57,7 @@ type args struct {
 	recalibrate bool
 	dump        string
 	writeExt    bool
+	writeGraphs bool
 }
 
 func parseArgs() args {
@@ -73,6 +75,7 @@ func parseArgs() args {
 	flag.StringVar(&a.dump, "dump-corpus", "", "write the oracle specs (the corpus) to this JSON file and exit")
 	flag.BoolVar(&a.recalibrate, "recalibrate", false, "rewrite known-diffs.json + PYFA_REF from a strict run")
 	flag.BoolVar(&a.writeExt, "write-ext", false, "regenerate test/parity-ext/fixtures-ext.json from the oracle and exit")
+	flag.BoolVar(&a.writeGraphs, "write-graphs", false, "regenerate test/parity-ext/fixtures-graphs.json from the oracle and exit")
 	flag.Parse()
 	a.group = strings.ToLower(a.group)
 	if *ships != "" {
@@ -155,7 +158,7 @@ func toOurFit(spec fitSpec) *types.Fit {
 		Boosters: []types.FitBooster{}, Drones: []types.FitDrone{}, Subsystems: []types.FitSubsystem{}}
 	for _, m := range spec.Modules {
 		f.Modules = append(f.Modules, types.FitModule{ID: m.ID, Position: float64(m.Position), SlotType: m.SlotType,
-			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID})
+			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID, ReactiveResists: m.ReactiveResists})
 	}
 	for i, x := range spec.Fighters {
 		f.Fighters = append(f.Fighters, types.FitFighter{ID: "f" + itoa(i), TypeID: x.TypeID, Count: float64(x.Count), AbilityState: map[int]bool{}})
@@ -192,6 +195,9 @@ type oModule struct {
 	TypeID       int    `json:"typeID"`
 	State        string `json:"state"`
 	ChargeTypeID *int   `json:"chargeTypeID,omitempty"`
+	// Parity-ext scenarios only: rack position (heat) and reactive hardener pattern override.
+	Position   *int            `json:"position,omitempty"`
+	RahPattern json.RawMessage `json:"rahPattern,omitempty"`
 }
 type oDrone struct {
 	TypeID int `json:"typeID"`
@@ -226,13 +232,20 @@ type oracleSpec struct {
 	CommandLinks       json.RawMessage `json:"commandLinks,omitempty"`
 	CommandFits        json.RawMessage `json:"commandFits,omitempty"`
 	ProjectedFits      json.RawMessage `json:"projectedFits,omitempty"`
+	Projected          json.RawMessage `json:"projected,omitempty"`
+	SpoolPercent       *float64        `json:"spoolPercent,omitempty"`
 }
 
 func toOracleSpec(spec fitSpec, id string) oracleSpec {
 	o := oracleSpec{ID: id, ShipTypeID: spec.ShipTypeID, ModeTypeID: spec.ModeTypeID,
 		Modules: []oModule{}, Drones: []oDrone{}, Subsystems: []oTyped{}, Fighters: []oFighter{}, Implants: []oTyped{}, Boosters: []oBooster{}}
 	for _, m := range spec.Modules {
-		o.Modules = append(o.Modules, oModule{m.TypeID, string(m.State), m.ChargeTypeID})
+		om := oModule{TypeID: m.TypeID, State: string(m.State), ChargeTypeID: m.ChargeTypeID, RahPattern: m.RahPattern}
+		if m.SendPosition {
+			pos := m.Position
+			om.Position = &pos
+		}
+		o.Modules = append(o.Modules, om)
 	}
 	for _, d := range spec.Drones {
 		o.Drones = append(o.Drones, oDrone{d.TypeID, d.Count, d.Active})
@@ -258,6 +271,8 @@ func toOracleSpec(spec fitSpec, id string) oracleSpec {
 	o.CommandLinks = spec.oracleExtra["commandLinks"]
 	o.CommandFits = spec.oracleExtra["commandFits"]
 	o.ProjectedFits = spec.oracleExtra["projectedFits"]
+	o.Projected = spec.oracleExtra["projected"]
+	o.SpoolPercent = spec.SpoolPercent
 	return o
 }
 
@@ -350,6 +365,10 @@ func main() {
 	chdirRoot()
 	if a.recalibrate {
 		recalibrate(a)
+		return
+	}
+	if a.writeGraphs {
+		writeGraphs()
 		return
 	}
 	if a.writeExt {
