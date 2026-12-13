@@ -15,6 +15,7 @@ bash scripts/setup-pyfa-oracle.sh                      # oracolo pyfa in .pyfa/ 
 go run ./tools/diff -source=all                        # harness differenziale vs pyfa (generated|implants|workbench)
 go run ./tools/diff -recalibrate                       # dopo un cambio di pin: known-diffs.json + PYFA_REF
 go run ./tools/diff -source=scenarios|-write-ext       # parity-ext (test/parity-ext): scenari vs pyfa | rigenera fixture
+go run ./tools/diff -write-graphs                      # fixture dei grafici (getter pyfa); suite TestParityGraphs
 go run ./tools/stacking [-check] [-from-json]          # registro stacking da pyfa pinnato (-fetch-sde prima)
 go run ./tools/syncdata [-check|-version X.Y.Z|-latest]  # data/ dal tarball npm eve-fit-engine@VERSION
 go run ./tools/drift [-update]                         # effects.py di pyfa vs snapshot + LegacyEffectIDs
@@ -43,6 +44,7 @@ Comandi pesanti: `systemd-run --user --scope -p MemoryMax=6G …` e `go test -p 
 ## Aree (leggi solo se il task le tocca)
 | area | file | leggi se |
 |---|---|---|
+| grafici | docs/claude/graphs.md | tocchi `ComputeGraph`, `internal/graphs/` o la forma JSON dei grafici |
 | engine | docs/claude/engine.md | tocchi `fitengine/`, `internal/`: orchestratore, modificatori, stacking, derived |
 | gemello TS | docs/claude/twin.md | porti un fix da/verso eve-fit-engine, tocchi tabelle doppie o fixture |
 | parità | docs/claude/parity.md | tocchi `test/`, `tools/diff`, `tools/stacking`, oracolo/pin pyfa |

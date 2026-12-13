@@ -217,6 +217,7 @@ type SdeType struct {
 	Mass                  *float64        `json:"mass,omitempty"`
 	Volume                *float64        `json:"volume,omitempty"`
 	Capacity              *float64        `json:"capacity,omitempty"`
+	Radius                *float64        `json:"radius,omitempty"` // m; campo del type come mass (grafici)
 	PortionSize           *float64        `json:"portionSize,omitempty"`
 	BasePrice             *float64        `json:"basePrice,omitempty"`
 	Attributes            []SdeTypeAttr   `json:"attributes"`
