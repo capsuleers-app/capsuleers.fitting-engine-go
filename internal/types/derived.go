@@ -120,4 +120,67 @@ type ProjectedEffectReport struct {
 	JamChance *float64
 	PerSecond *float64
 	Summary   string
+	// SourceFitIndex: indice in projectedFits della sorgente (nil = un Projected singolo). Un rapporto per
+	// item (droni: per drone attivo) e per copia (Amount copie = Amount rapporti uguali).
+	SourceFitIndex *int `encode:"null"`
+}
+
+// CommandBonus: un buff di comando applicato al fit (Fit.commandBonuses di pyfa dopo addCommandBonus: una
+// voce per warfareBuffID, vince il |valore| maggiore, a parita' il primo inserito). SourceKind: "FIT" (un
+// modulo di commandFits[SourceIndex], SourceID = id del modulo nel fit del booster), "LINK"
+// (commandLinks[SourceIndex], SourceID = linkType), "LOCAL" (un burst del fit, SourceIndex nil,
+// SourceID = id del modulo). Ordine = ordine di inserimento di pyfa (fit comando, link, burst locali).
+type CommandBonus struct {
+	WarfareBuffID int
+	Value         float64
+	SourceKind    string
+	SourceIndex   *int `encode:"null"`
+	SourceID      string
+}
+
+// IncomingRemoteReps: riparazioni remote ricevute al secondo dalle sorgenti proiettate (Projected singoli e
+// projectedFits), dopo i rendimenti decrescenti di pyfa (Fit._getApplied*Rr: tempo di ciclo troncato al
+// secondo intero nel peso, RR_ADDITION 7000, RR_MULTIPLIER 20). Armatura Mutadaptive allo spool di default
+// di pyfa (1), a 0 e a 1. Non sommate a derived.tank (pyfa le somma in fit.tank).
+type IncomingRemoteReps struct {
+	Shield, Armor, Hull           float64
+	ArmorPreSpool, ArmorFullSpool float64
+}
+
+// RemoteRepRates: riparazione remota in uscita al secondo (HP/s; capacitore in GJ/s), RRTypes di pyfa.
+type RemoteRepRates struct{ Shield, Armor, Hull, Capacitor float64 }
+
+// OutgoingRemoteReps: Fit.getRemoteReps di pyfa (moduli + droni) allo spool corrente, piu' l'armatura a
+// spool 0 e 1 (Mutadaptive), come il tooltip della vista "Remote Reps".
+type OutgoingRemoteReps struct {
+	Shield, Armor, Hull, Capacitor float64
+	ArmorPreSpool, ArmorFullSpool  float64
+}
+
+// MiningStats: resa (yield) e consumo dell'asteroide (drain, yield + scarto) in m³/s, Fit.calculatemining
+// di pyfa: moduli (miner), droni e totale. Minerale, gas e ghiaccio insieme, come pyfa.
+type MiningStats struct {
+	MinerYield, MinerDrain float64
+	DroneYield, DroneDrain float64
+	TotalYield, TotalDrain float64
+}
+
+// BombingStats: bombe necessarie per distruggere il fit (EHP puro del tipo di danno / danno applicato
+// della bomba), indice = livello di Covert Ops 0..5 (vista "Bombing" di pyfa, senza il ceil a 0,1).
+type BombingStats struct {
+	Em, Thermal, Kinetic, Explosive []float64
+}
+
+// HeatStats: il primo modulo surriscaldato a bruciare (minimo di heatBurnoutSeconds; a parita' il primo
+// in ordine di fit). nil se nessun modulo surriscaldato ha una stima.
+type HeatStats struct {
+	FirstBurnoutModuleID *string  `encode:"null"`
+	FirstBurnoutSeconds  *float64 `encode:"null"`
+}
+
+// ReactiveHardenerState: resistenze (frazioni 0..1) con cui un hardener reattivo resta: la media del ciclo
+// di adattamento, la distribuzione a mano (Manual) o, se non adatta (spento, nessun profilo), le sue.
+type ReactiveHardenerState struct {
+	Em, Thermal, Kinetic, Explosive float64
+	Manual                          bool
 }

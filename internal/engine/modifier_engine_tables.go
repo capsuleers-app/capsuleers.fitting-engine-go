@@ -325,7 +325,7 @@ var reactiveHardenerLayers = []struct {
 
 var subsystemSlotBonusMap = [][2]int{{1368, 102}, {1369, 101}, {1374, 14}, {1375, 13}, {1376, 12}}
 
-var legacyHandledHardcodedEffectsEntries = []int{6658}
+var legacyHandledHardcodedEffectsEntries = []int{6658, 5030}
 var legacyHandledHardcodedEffects = newIntSet(legacyHandledHardcodedEffectsEntries)
 
 var SecStatusScaledEffectIdsEntries = []int{6871, 12165, 12181, 12185, 12202}
@@ -495,4 +495,88 @@ func ModifierEngineTables() []ModTable {
 		{Name: "LEGACY_HANDLED_HARDCODED_EFFECTS", Kind: "set", Ints: legacyHandledHardcodedEffectsEntries},
 		{Name: "SEC_STATUS_SCALED_EFFECT_IDS", Kind: "set", Ints: SecStatusScaledEffectIdsEntries},
 	}
+}
+
+// Link di comando generici: porto di eos/saveddata/commandLink.py di pyfa (COMMAND_LINK_DEFS,
+// WARFARE_LINK_BASE_VALUES, getLinkMultiplier). Tabella doppia col TS (COMMAND_LINK_DEFS in
+// modifierEngine.ts). "all" = unione ordinata dei buff delle voci "<categoria>_all".
+type commandLinkDefEntry struct {
+	linkType string
+	buffIDs  []int
+}
+
+var commandLinkDefs = []commandLinkDefEntry{
+	{"shield_all", []int{10, 11, 12}},
+	{"shield_harmonizing", []int{10}},
+	{"shield_active", []int{11}},
+	{"shield_extension", []int{12}},
+	{"armor_all", []int{13, 14, 15}},
+	{"armor_energizing", []int{13}},
+	{"armor_rapid", []int{14}},
+	{"armor_reinforcement", []int{15}},
+	{"skirmish_all", []int{20, 60, 21, 22}},
+	{"skirmish_evasive", []int{20, 60}},
+	{"skirmish_interdiction", []int{21}},
+	{"skirmish_rapid", []int{22}},
+	{"information_all", []int{16, 26, 17, 18, 19}},
+	{"info_sensor", []int{16, 26}},
+	{"info_superiority", []int{17}},
+	{"info_hardening", []int{18, 19}},
+	{"expedition_all", []int{2464, 2465, 2466, 2468, 2481}},
+	{"expedition_pinpointing", []int{2466, 2481}},
+	{"expedition_reach", []int{2465}},
+	{"expedition_strength", []int{2464, 2468}},
+	{"mining_all", []int{23, 24, 25}},
+	{"mining_field", []int{23}},
+	{"mining_optimization", []int{24}},
+	{"mining_preservation", []int{25}},
+	{"all", []int{10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 60, 2464, 2465, 2466, 2468, 2481}},
+}
+
+// warfareLinkBaseValues: buffID -> valore base (warfareBuffXMultiplier delle cariche dal vivo, per pyfa).
+var warfareLinkBaseValues = [][2]float64{
+	{10, -8.0}, {11, -8.0}, {12, 8.0},
+	{13, -8.0}, {14, -8.0}, {15, 8.0},
+	{20, -6.0}, {60, -6.0}, {21, 12.0}, {22, 12.0},
+	{16, 9.0}, {26, 18.0}, {17, 9.0}, {18, 18.0}, {19, -9.0},
+	{2464, 8.0}, {2465, 20.0}, {2466, -8.0}, {2468, 8.0}, {2481, -8.0},
+	{23, 40.0}, {24, -15.0}, {25, -15.0},
+}
+
+// CommandLinkTypes: le chiavi di linkType accettate, nell'ordine di pyfa.
+func CommandLinkTypes() []string {
+	out := make([]string, len(commandLinkDefs))
+	for i := range commandLinkDefs {
+		out[i] = commandLinkDefs[i].linkType
+	}
+	return out
+}
+
+func commandLinkDef(linkType string) ([]int, bool) {
+	for i := range commandLinkDefs {
+		if commandLinkDefs[i].linkType == linkType {
+			return commandLinkDefs[i].buffIDs, true
+		}
+	}
+	return nil, false
+}
+
+func warfareLinkBaseValue(buffID int) (float64, bool) {
+	for _, p := range warfareLinkBaseValues {
+		if int(p[0]) == buffID {
+			return p[1], true
+		}
+	}
+	return 0, false
+}
+
+// CommandLinkMultiplier e' getLinkMultiplier di pyfa: skill al massimo (x1,5) * burst T2 (x1,25) * bonus di
+// scafo (strength %/livello a livello V) * mindlink (x1,25), nello stesso ordine di moltiplicazione.
+func CommandLinkMultiplier(strength float64, mindlink bool) float64 {
+	shipMultiplier := 1.0 + float64((strength/100.0)*5)
+	mindlinkMultiplier := 1.0
+	if mindlink {
+		mindlinkMultiplier = 1.25
+	}
+	return float64(float64(float64(1.5*1.25)*shipMultiplier) * mindlinkMultiplier)
 }

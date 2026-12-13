@@ -57,6 +57,8 @@ type FitContext struct {
 	ProjectedSources []*ItemState
 	// StoppedLocalEffectIDs: effetti locali che il dispatcher deve saltare (EffectStopper).
 	StoppedLocalEffectIDs *omap.Set[int]
+	// IncomingCapDrains: neut/nos/cap transmitter proiettati sul fit (Fit.__extraDrains di pyfa), per il capSim.
+	IncomingCapDrains []IncomingCapDrain
 }
 
 func NewFitContext(init FitContextInit) *FitContext {
@@ -179,6 +181,19 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		return nil
 
 	case "LocationModifier":
+		// Sulla nave = gli item che contiene: pyfa li porta tutti come fit.modules.filteredItem* sull'attributo
+		// (Thermodynamics 3196, subsystem/modalita' T3 e booster sul heatDamage), MAI sullo scafo. I moduli
+		// senza l'attributo restano fuori (pyfa: 'heatDamage' in mod.item.attributes; un boost percentuale
+		// su un attributo assente non cambia nulla).
+		if root != nil && root == c.Ship && modifier.ModifiedAttributeID != nil {
+			var out []*ItemState
+			for _, m := range c.Modules {
+				if m.HasAttr(*modifier.ModifiedAttributeID) {
+					out = append(out, m)
+				}
+			}
+			return out
+		}
 		if root != nil {
 			return []*ItemState{root}
 		}
@@ -189,7 +204,7 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 			return nil
 		}
 		var out []*ItemState
-		for _, it := range c.itemsInLocation(root) {
+		for _, it := range c.locationTargets(root, effectID) {
 			if it.GroupID == *modifier.GroupID {
 				out = append(out, it)
 			}
@@ -203,7 +218,7 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		if effectID != nil {
 			if has, ok := pyfaGroupFilteredEffects(*effectID); ok {
 				var out []*ItemState
-				for _, it := range c.itemsInLocation(root) {
+				for _, it := range c.locationTargets(root, effectID) {
 					if has(it.GroupID) {
 						out = append(out, it)
 					}
@@ -216,7 +231,7 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		}
 		sid := *modifier.SkillTypeID
 		var out []*ItemState
-		for _, it := range c.itemsInLocation(root) {
+		for _, it := range c.locationTargets(root, effectID) {
 			if ItemRequiresSkill(it, sid) {
 				out = append(out, it)
 			}
@@ -252,6 +267,39 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 	return nil
 }
 
+// shipLocationReachesDrones / shipLocationReachesFighters: gli effetti i cui handler pyfa estendono un
+// modificatore Location* sulla nave ai droni (fit.drones) o ai fighter (fit.fighters). Tutti gli altri
+// (1444 effetti al pin 42df937) passano solo da fit.modules: un bonus di scafo "riparatori remoti" o
+// "laser minerari" filtrato per skill non tocca i droni che richiedono la stessa skill.
+func shipLocationReachesDrones(effectID int) bool {
+	return effectID == 4575 || effectID == 6581 || effectID == 8114 || effectID == 8119
+}
+
+func shipLocationReachesFighters(effectID int) bool {
+	return effectID == 6567 || effectID == 8114 || effectID == 12597
+}
+
+// locationTargets: itemsInLocation per i modificatori Location*; sulla nave, droni e fighter solo per
+// gli effetti che pyfa estende a loro (effectID nil = nessuno).
+func (c *FitContext) locationTargets(root *ItemState, effectID *int) []*ItemState {
+	items := c.itemsInLocation(root)
+	if root != c.Ship {
+		return items
+	}
+	drones, fighters := false, false
+	if effectID != nil {
+		drones, fighters = shipLocationReachesDrones(*effectID), shipLocationReachesFighters(*effectID)
+	}
+	out := items[:0:0]
+	for _, it := range items {
+		if (it.Kind == KindDrone && !drones) || (it.Kind == KindFighter && !fighters) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 // itemsInLocation: gli item "dentro" root (la nave contiene moduli/cariche/droni/fighter/subsystem/mode;
 // il personaggio contiene impianti e booster).
 func (c *FitContext) itemsInLocation(root *ItemState) []*ItemState {
@@ -281,8 +329,13 @@ func (c *FitContext) itemsInLocation(root *ItemState) []*ItemState {
 }
 
 // ItemRequiresSkill: l'item dichiara skillID fra i prerequisiti?
+// Un requisito a livello 0 non conta: pyfa legge requiredskillsfortypes di CCP, che lo omette (oggi solo
+// Citizen Miner, senza bonus di skill e di scafo in pyfa).
 func ItemRequiresSkill(item *ItemState, skillID int) bool {
 	for _, pair := range RequiredSkillPairs {
+		if lvl, ok := item.GetBase(pair[1]); ok && lvl == 0 {
+			continue
+		}
 		if b, ok := item.GetBase(pair[0]); ok && b == float64(skillID) {
 			return true
 		}
