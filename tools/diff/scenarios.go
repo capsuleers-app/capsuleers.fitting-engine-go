@@ -43,6 +43,11 @@ type scenarioFit struct {
 		TypeID       int               `json:"typeID"`
 		State        types.ModuleState `json:"state"`
 		ChargeTypeID *int              `json:"chargeTypeID"`
+		// ReactiveResists: manual reactive hardener resists (engine); RahPattern: pyfa's per-module
+		// pattern override, "disable" or [em,th,ki,ex] (oracle). A scenario pairs a manual vector with the
+		// pattern pyfa converges to it from.
+		ReactiveResists *types.Resistances `json:"reactiveResists"`
+		RahPattern      json.RawMessage    `json:"rahPattern"`
 	} `json:"modules"`
 	Drones     []specDrone   `json:"drones"`
 	Fighters   []specFighter `json:"fighters"`
@@ -62,22 +67,42 @@ type scenario struct {
 	SystemEffectTypeID *int `json:"systemEffectTypeID"`
 	// SpoolPercent: spool dei riparatori remoti (Mutadaptive), a entrambi gli engine.
 	SpoolPercent *float64 `json:"spoolPercent"`
-	CommandFits  []struct {
-		Fit scenarioFit `json:"fit"`
+	CommandLinks []struct {
+		LinkType string  `json:"linkType"`
+		Strength float64 `json:"strength"`
+		Mindlink bool    `json:"mindlink"`
+		Active   *bool   `json:"active"`
+	} `json:"commandLinks"`
+	CommandFits []struct {
+		Fit    scenarioFit `json:"fit"`
+		Active *bool       `json:"active"`
 	} `json:"commandFits"`
 	ProjectedFits []struct {
-		Fit scenarioFit `json:"fit"`
+		Fit             scenarioFit `json:"fit"`
+		Amount          *int        `json:"amount"`
+		ProjectionRange *float64    `json:"projectionRange"`
+		Active          *bool       `json:"active"`
 	} `json:"projectedFits"`
+	// Projected: moduli proiettati singoli (la lista "Projected" di pyfa), con stato, carica e portata.
+	Projected []struct {
+		TypeID          int               `json:"typeID"`
+		State           types.ModuleState `json:"state"`
+		ChargeTypeID    *int              `json:"chargeTypeID"`
+		ProjectionRange *float64          `json:"projectionRange"`
+	} `json:"projected"`
 	// raw keeps every key verbatim for the oracle (commandLinks, factorReload, amounts, ranges…).
 	raw map[string]json.RawMessage
 }
 
+// toSpec: scenario modules carry their rack position to the oracle too (heat.py counts the rack
+// position, empty slots included), so a scenario lists each rack in ascending position.
 func (f scenarioFit) toSpec(fitType string) fitSpec {
 	s := fitSpec{ShipTypeID: f.ShipTypeID, FitType: fitType, ModeTypeID: f.ModeTypeID,
 		Drones: f.Drones, Fighters: f.Fighters, Implants: f.Implants}
 	for _, m := range f.Modules {
 		s.Modules = append(s.Modules, specModule{ID: m.ID, Position: m.Position, SlotType: m.SlotType,
-			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID})
+			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID, ReactiveResists: m.ReactiveResists,
+			RahPattern: m.RahPattern, SendPosition: true})
 	}
 	for _, x := range f.Subsystems {
 		s.Subsystems = append(s.Subsystems, x.TypeID)
@@ -98,8 +123,33 @@ func (sc scenario) spec() fitSpec {
 	s := sc.toSpec(sc.ID)
 	s.SystemEffectTypeID = sc.SystemEffectTypeID
 	s.SpoolPercent = sc.SpoolPercent
+	for _, l := range sc.CommandLinks {
+		s.CommandLinks = append(s.CommandLinks, types.CommandLink{LinkType: l.LinkType, Strength: l.Strength,
+			Mindlink: l.Mindlink, Active: l.Active == nil || *l.Active})
+	}
+	for _, c := range sc.CommandFits {
+		// SkillProfile nil: il default del motore per i fit annidati (All V, come l'oracolo).
+		s.CommandFits = append(s.CommandFits, types.CommandFit{Fit: *toOurFit(c.Fit.toSpec("")),
+			Active: c.Active == nil || *c.Active})
+	}
+	for _, p := range sc.ProjectedFits {
+		amount := 1
+		if p.Amount != nil {
+			amount = *p.Amount
+		}
+		s.ProjectedFits = append(s.ProjectedFits, types.ProjectedFit{Fit: *toOurFit(p.Fit.toSpec("")),
+			Amount: amount, ProjectionRange: p.ProjectionRange, Active: p.Active == nil || *p.Active})
+	}
+	for i, p := range sc.Projected {
+		state := p.State
+		if state == "" {
+			state = types.StateActive
+		}
+		s.Projected = append(s.Projected, types.ProjectedSource{ID: fmt.Sprintf("p%d", i), TypeID: p.TypeID,
+			State: state, ChargeTypeID: p.ChargeTypeID, ProjectionRange: p.ProjectionRange})
+	}
 	s.oracleExtra = map[string]json.RawMessage{}
-	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits"} {
+	for _, k := range []string{"factorReload", "commandLinks", "commandFits", "projectedFits", "projected"} {
 		if v, ok := sc.raw[k]; ok {
 			s.oracleExtra[k] = v
 		}
@@ -112,6 +162,12 @@ func (sc scenario) spec() fitSpec {
 	}
 	for _, p := range sc.ProjectedFits {
 		s.extraTypes = append(s.extraTypes, specTypes(p.Fit.toSpec(""))...)
+	}
+	for _, p := range sc.Projected {
+		s.extraTypes = append(s.extraTypes, p.TypeID)
+		if p.ChargeTypeID != nil {
+			s.extraTypes = append(s.extraTypes, *p.ChargeTypeID)
+		}
 	}
 	return s
 }
@@ -159,7 +215,9 @@ func uniformProfile() *types.DamageProfile {
 // the options the spec carries.
 func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *types.DamageProfile, spec fitSpec) (*flat, error) {
 	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
-		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent})
+		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent,
+		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits, ProjectedFits: spec.ProjectedFits,
+		Projected: spec.Projected})
 	if err != nil {
 		return nil, err
 	}

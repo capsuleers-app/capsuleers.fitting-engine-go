@@ -57,6 +57,8 @@ type FitContext struct {
 	ProjectedSources []*ItemState
 	// StoppedLocalEffectIDs: effetti locali che il dispatcher deve saltare (EffectStopper).
 	StoppedLocalEffectIDs *omap.Set[int]
+	// IncomingCapDrains: neut/nos/cap transmitter proiettati sul fit (Fit.__extraDrains di pyfa), per il capSim.
+	IncomingCapDrains []IncomingCapDrain
 }
 
 func NewFitContext(init FitContextInit) *FitContext {
@@ -179,6 +181,19 @@ func (c *FitContext) TargetsForModifier(modifier *types.SdeModifierInfo, source 
 		return nil
 
 	case "LocationModifier":
+		// Sulla nave = gli item che contiene: pyfa li porta tutti come fit.modules.filteredItem* sull'attributo
+		// (Thermodynamics 3196, subsystem/modalita' T3 e booster sul heatDamage), MAI sullo scafo. I moduli
+		// senza l'attributo restano fuori (pyfa: 'heatDamage' in mod.item.attributes; un boost percentuale
+		// su un attributo assente non cambia nulla).
+		if root != nil && root == c.Ship && modifier.ModifiedAttributeID != nil {
+			var out []*ItemState
+			for _, m := range c.Modules {
+				if m.HasAttr(*modifier.ModifiedAttributeID) {
+					out = append(out, m)
+				}
+			}
+			return out
+		}
 		if root != nil {
 			return []*ItemState{root}
 		}
