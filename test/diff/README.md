@@ -24,7 +24,8 @@ deps are installed. `$PYFA_DIR` points the harness at another checkout.
 | `generated` (default) | 4 synthetic fits per published ship (bonused / non-bonused / t2 / mixed) | 1 720 | `generator.go` |
 | `implants` | every implant SET + ship-affecting booster, drawbacks off AND on; full matrix on the first hull + a rotating slice per hull | ~1 870 | `sources.go` |
 | `workbench` | 2-3 REAL fits per hull from EVE Workbench (`.workbench/corpus.json`, `go run ./tools/workbench`) | ~900 | `sources.go` |
-| `all` | every corpus in one run | | |
+| `scenarios` | hand-written parity-ext scenarios (`test/parity-ext/scenarios.json`: overheat, system effects, …); `pending` ones skipped | 30 (+3 pending) | `scenarios.go` |
+| `all` | `generated` + `workbench` + `implants` (not `scenarios` yet) | | |
 
 The generated corpus is assembled by our own slot/charge predicates, so alone it only exercises what the
 engine already believes is fittable; the other two exist because that blind spot found real bugs.
@@ -42,7 +43,12 @@ go run ./tools/diff -ships=587,29990        # specific ships (typeIDs)
 go run ./tools/diff -group=Loki -only=bonused -stats=offense,defense
 go run ./tools/diff -tol=0.02 -json         # custom tolerance / machine output
 go run ./tools/diff -dump-corpus=c.json     # write the oracle specs and stop (compare corpora)
+go run ./tools/diff -write-ext              # regenerate test/parity-ext/fixtures-ext.json (bytes from the oracle)
 ```
+
+The oracle spec accepts optional `systemEffectTypeID`, `factorReload`, `commandLinks`, `commandFits`,
+`projectedFits` and the `OVERLOAD` state (= pyfa `OVERHEATED`); absent, its output is byte-identical to
+before (checked on the full `-source=all` corpus). See `docs/claude/parity.md`, "Suite parity-ext".
 
 Comparison: relative tolerance (default 1 %) plus 0.01 absolute; booleans exact; a value on one side and
 null on the other is a diff when the present side exceeds 0.01. Units: resists in %, targeting/drone

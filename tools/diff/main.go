@@ -20,6 +20,9 @@
 //	go run ./tools/diff -strict                # every diff fails (ignore test/diff/known-diffs.json)
 //	go run ./tools/diff -recalibrate           # after a pin bump: rewrite known-diffs.json + PYFA_REF
 //	go run ./tools/diff -dump-corpus=c.json    # write the corpus (oracle specs) and stop
+//	go run ./tools/diff -source=scenarios      # parity-ext scenarios (test/parity-ext, not in `all` yet)
+//	go run ./tools/diff -write-ext             # regenerate test/parity-ext/fixtures-ext.json from the oracle
+//	go run ./tools/diff -write-graphs          # regenerate test/parity-ext/fixtures-graphs.json from the oracle
 //
 // $PYFA_DIR overrides the oracle location (default .pyfa).
 package main
@@ -35,7 +38,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/capsuleers-app/capsuleers.fitting-engine-go/fitengine"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/fitengine/bundle"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/fitengine/profiles"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/jsmath"
@@ -54,6 +56,8 @@ type args struct {
 	perHull     int
 	recalibrate bool
 	dump        string
+	writeExt    bool
+	writeGraphs bool
 }
 
 func parseArgs() args {
@@ -62,7 +66,7 @@ func parseArgs() args {
 	only := flag.String("only", "", "comma-separated fit types")
 	stats := flag.String("stats", "", "comma-separated stat group prefixes")
 	flag.Float64Var(&a.tol, "tol", 0.01, "relative tolerance")
-	flag.StringVar(&a.source, "source", "generated", "generated|workbench|implants|all (comma-separated)")
+	flag.StringVar(&a.source, "source", "generated", "generated|workbench|implants|scenarios|all (comma-separated; all = the first three)")
 	flag.IntVar(&a.limit, "limit", 0, "first N ships")
 	flag.StringVar(&a.group, "group", "", "ship group name contains")
 	flag.BoolVar(&a.json, "json", false, "machine output")
@@ -70,6 +74,8 @@ func parseArgs() args {
 	flag.IntVar(&a.perHull, "per-hull", 3, "workbench fits per hull")
 	flag.StringVar(&a.dump, "dump-corpus", "", "write the oracle specs (the corpus) to this JSON file and exit")
 	flag.BoolVar(&a.recalibrate, "recalibrate", false, "rewrite known-diffs.json + PYFA_REF from a strict run")
+	flag.BoolVar(&a.writeExt, "write-ext", false, "regenerate test/parity-ext/fixtures-ext.json from the oracle and exit")
+	flag.BoolVar(&a.writeGraphs, "write-graphs", false, "regenerate test/parity-ext/fixtures-graphs.json from the oracle and exit")
 	flag.Parse()
 	a.group = strings.ToLower(a.group)
 	if *ships != "" {
@@ -152,7 +158,7 @@ func toOurFit(spec fitSpec) *types.Fit {
 		Boosters: []types.FitBooster{}, Drones: []types.FitDrone{}, Subsystems: []types.FitSubsystem{}}
 	for _, m := range spec.Modules {
 		f.Modules = append(f.Modules, types.FitModule{ID: m.ID, Position: float64(m.Position), SlotType: m.SlotType,
-			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID})
+			TypeID: m.TypeID, State: m.State, ChargeTypeID: m.ChargeTypeID, ReactiveResists: m.ReactiveResists})
 	}
 	for i, x := range spec.Fighters {
 		f.Fighters = append(f.Fighters, types.FitFighter{ID: "f" + itoa(i), TypeID: x.TypeID, Count: float64(x.Count), AbilityState: map[int]bool{}})
@@ -189,6 +195,9 @@ type oModule struct {
 	TypeID       int    `json:"typeID"`
 	State        string `json:"state"`
 	ChargeTypeID *int   `json:"chargeTypeID,omitempty"`
+	// Parity-ext scenarios only: rack position (heat) and reactive hardener pattern override.
+	Position   *int            `json:"position,omitempty"`
+	RahPattern json.RawMessage `json:"rahPattern,omitempty"`
 }
 type oDrone struct {
 	TypeID int `json:"typeID"`
@@ -216,13 +225,27 @@ type oracleSpec struct {
 	Fighters   []oFighter `json:"fighters"`
 	Implants   []oTyped   `json:"implants"`
 	Boosters   []oBooster `json:"boosters"`
+	// Parity-ext extensions (scenarios.go), omitted when unset: the generated/implants/workbench specs
+	// serialise exactly as before.
+	SystemEffectTypeID *int            `json:"systemEffectTypeID,omitempty"`
+	FactorReload       json.RawMessage `json:"factorReload,omitempty"`
+	CommandLinks       json.RawMessage `json:"commandLinks,omitempty"`
+	CommandFits        json.RawMessage `json:"commandFits,omitempty"`
+	ProjectedFits      json.RawMessage `json:"projectedFits,omitempty"`
+	Projected          json.RawMessage `json:"projected,omitempty"`
+	SpoolPercent       *float64        `json:"spoolPercent,omitempty"`
 }
 
 func toOracleSpec(spec fitSpec, id string) oracleSpec {
 	o := oracleSpec{ID: id, ShipTypeID: spec.ShipTypeID, ModeTypeID: spec.ModeTypeID,
 		Modules: []oModule{}, Drones: []oDrone{}, Subsystems: []oTyped{}, Fighters: []oFighter{}, Implants: []oTyped{}, Boosters: []oBooster{}}
 	for _, m := range spec.Modules {
-		o.Modules = append(o.Modules, oModule{m.TypeID, string(m.State), m.ChargeTypeID})
+		om := oModule{TypeID: m.TypeID, State: string(m.State), ChargeTypeID: m.ChargeTypeID, RahPattern: m.RahPattern}
+		if m.SendPosition {
+			pos := m.Position
+			om.Position = &pos
+		}
+		o.Modules = append(o.Modules, om)
 	}
 	for _, d := range spec.Drones {
 		o.Drones = append(o.Drones, oDrone{d.TypeID, d.Count, d.Active})
@@ -243,6 +266,13 @@ func toOracleSpec(spec fitSpec, id string) oracleSpec {
 		}
 		o.Boosters = append(o.Boosters, oBooster{b.TypeID, side})
 	}
+	o.SystemEffectTypeID = spec.SystemEffectTypeID
+	o.FactorReload = spec.oracleExtra["factorReload"]
+	o.CommandLinks = spec.oracleExtra["commandLinks"]
+	o.CommandFits = spec.oracleExtra["commandFits"]
+	o.ProjectedFits = spec.oracleExtra["projectedFits"]
+	o.Projected = spec.oracleExtra["projected"]
+	o.SpoolPercent = spec.SpoolPercent
 	return o
 }
 
@@ -257,6 +287,13 @@ type oracleResult struct {
 }
 
 func callOracle(payload any, out any) {
+	if err := json.Unmarshal(callOracleRaw(payload), out); err != nil {
+		fatal("oracle output: " + err.Error())
+	}
+}
+
+// callOracleRaw returns the oracle's stdout untouched (-write-ext writes those bytes as they are).
+func callOracleRaw(payload any) []byte {
 	pyfa := pyfaDir()
 	script, _ := filepath.Abs(filepath.Join("oracle", "pyfa_oracle.py"))
 	in, err := json.Marshal(payload)
@@ -277,9 +314,7 @@ func callOracle(payload any, out any) {
 		}
 		fatal("oracle failed: " + err.Error() + "\n" + s)
 	}
-	if err := json.Unmarshal(stdout, out); err != nil {
-		fatal("oracle output: " + err.Error())
-	}
+	return stdout
 }
 
 // oracleKnownTypes: which of these typeIDs the pinned pyfa staticdata can supply (pyfa's SDE trails
@@ -330,6 +365,18 @@ func main() {
 	chdirRoot()
 	if a.recalibrate {
 		recalibrate(a)
+		return
+	}
+	if a.writeGraphs {
+		writeGraphs()
+		return
+	}
+	if a.writeExt {
+		ds, err := bundle.LoadDataset(bundle.FS())
+		if err != nil {
+			fatal(err.Error())
+		}
+		writeExt(ds)
 		return
 	}
 	unexpected, sum := run(a)
@@ -486,6 +533,33 @@ func run(a args) ([]statDiff, summary) {
 				rest = len(ships) - 1
 			}
 			logf("[diff]   implants: full matrix on %s + rotating slice on %d hulls → %d comparable fits", refName, rest, kept)
+		case "scenarios":
+			shipIDs := map[int]bool{}
+			for _, s := range ships {
+				shipIDs[s.ID] = true
+			}
+			scenarios, _, err := loadScenarios(".")
+			if err != nil {
+				fatal("scenarios: " + err.Error())
+			}
+			kept, pending := 0, 0
+			for _, sc := range scenarios {
+				if sc.Pending != "" {
+					// Inputs the engine does not take yet: their oracle values are in fixtures-ext.json.
+					pending++
+					continue
+				}
+				ship, ok := ds.TypesByBucket[types.BucketShips].Get(sc.ShipTypeID)
+				if !ok {
+					fatal("scenario " + sc.ID + ": ship " + itoa(sc.ShipTypeID) + " not in the bundle")
+				}
+				if !shipIDs[sc.ShipTypeID] {
+					continue
+				}
+				specs = append(specs, entry{ship, sc.spec()})
+				kept++
+			}
+			logf("[diff]   scenarios: %d comparable, %d pending engine support", kept, pending)
 		default:
 			fatal(fmt.Sprintf("unknown source %q", source))
 		}
@@ -505,12 +579,12 @@ func run(a args) ([]statDiff, summary) {
 					it.ourErr = fmt.Sprint(r)
 				}
 			}()
-			c, err := fitengine.ComputeFit(toOurFit(e.spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV, DamageProfile: uniform})
+			ours, err := computeOurs(ds, allV, uniform, e.spec)
 			if err != nil {
 				it.ourErr = err.Error()
 				return
 			}
-			it.ours = oursToSchema(&c.Derived)
+			it.ours = ours
 		}()
 		items = append(items, it)
 		oracleSpecs = append(oracleSpecs, toOracleSpec(e.spec, id))

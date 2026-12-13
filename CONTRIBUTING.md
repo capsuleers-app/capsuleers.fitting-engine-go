@@ -93,6 +93,11 @@ tools/               lint, stacking, diff, syncdata, drift, workbench (all `go r
 | `bash scripts/setup-pyfa-oracle.sh` | pyfa at `PYFA_REF` into `.pyfa/` (`--rebuild` for eve.db) |
 | `go run ./tools/diff [-source=generated\|workbench\|implants\|all] [-strict]` | differential harness vs pyfa |
 | `go run ./tools/diff -recalibrate` | after a pin move: rewrite known-diffs.json + PYFA_REF |
+| `go run ./tools/diff -source=scenarios` | parity-ext scenarios (`test/parity-ext/`) vs pyfa, live |
+| `go run ./tools/diff -write-ext` | regenerate `test/parity-ext/fixtures-ext.json` from the oracle (after a pin move too) |
+| `go test ./tools/diff -run TestParityExt -v` | parity-ext suite vs committed values: `Summary ext: N passed, 0 failed.` (in `scripts/gate.sh`) |
+| `go run ./tools/diff -write-graphs` | regenerate `test/parity-ext/fixtures-graphs.json` (pyfa's graph getters) from the oracle (after a pin move too) |
+| `go test ./tools/diff -run TestParityGraphs -v` | graph suite (`docs/claude/graphs.md`): `Summary ext-graphs: N passed, 0 failed, M pending-data.` (in `scripts/gate.sh`) |
 | `go run ./tools/stacking [-check] [-from-json]` | stacking registry from pinned pyfa (+ `-fetch-sde`) |
 | `go run ./tools/syncdata [-check] [-version X.Y.Z] [-latest]` | data/ from the eve-fit-engine tarball |
 | `go run ./tools/drift [-update]` | pyfa effects.py drift vs snapshot + LegacyEffectIDs |

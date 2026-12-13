@@ -217,6 +217,7 @@ type SdeType struct {
 	Mass                  *float64        `json:"mass,omitempty"`
 	Volume                *float64        `json:"volume,omitempty"`
 	Capacity              *float64        `json:"capacity,omitempty"`
+	Radius                *float64        `json:"radius,omitempty"` // m; campo del type come mass (grafici)
 	PortionSize           *float64        `json:"portionSize,omitempty"`
 	BasePrice             *float64        `json:"basePrice,omitempty"`
 	Attributes            []SdeTypeAttr   `json:"attributes"`
@@ -327,6 +328,11 @@ type FitModule struct {
 	State        ModuleState
 	ChargeTypeID *int
 	Mutator      *MutatorData
+	// ReactiveResists: distribuzione delle resistenze di un hardener reattivo (Reactive Armor/Shield
+	// Hardener) regolata a mano, frazioni 0..1 (0,3 = 30 %); sostituisce l'adattamento al profilo di danno
+	// se ogni valore e' in [0,1] e la somma e' quella del modulo (Σ 1-risonanza, 0,6 per la RAH), altrimenti
+	// e' ignorata. nil = adattamento automatico.
+	ReactiveResists *Resistances
 }
 
 type FitDrone struct {
@@ -442,6 +448,39 @@ type ProjectedSource struct {
 	ChargeTypeID    *int
 	Mutator         *MutatorData
 	ProjectionRange *float64
+}
+
+// CommandLink: link di comando generico (la "lista burst" di pyfa, eos/saveddata/commandLink.py): un
+// tipo di link (chiave di COMMAND_LINK_DEFS), la forza del bonus di scafo del booster in %/livello (0..5),
+// il mindlink e l'interruttore. Nessun fit del booster: i valori sono quelli di pyfa (skill al massimo,
+// burst T2).
+type CommandLink struct {
+	LinkType string
+	Strength float64
+	Mindlink bool
+	Active   bool
+}
+
+// CommandFit: un fit intero che da' i suoi command burst al fit principale (pyfa commandFits, CalcType.COMMAND).
+// Il booster si calcola con le SUE skill (SkillProfile nil = All V) e senza i propri fit comando/proiettati,
+// link, beacon o spool: un solo livello di annidamento, come pyfa.
+type CommandFit struct {
+	Fit          Fit
+	SkillProfile *SkillProfile
+	Active       bool
+}
+
+// ProjectedFit: un fit intero che proietta i suoi moduli, droni e fighter sul fit principale (pyfa
+// projectedFits, CalcType.PROJECTED), dopo il calcolo locale e dopo i Projected singoli. Amount = copie
+// identiche (ogni effetto ripetuto Amount volte, <1 = nessuna); ProjectionRange = distanza in metri per i
+// moduli (nil = nessuna caduta di portata), droni e fighter sempre a 0 come pyfa. Il fit proiettato si
+// calcola con le SUE skill (SkillProfile nil = All V), senza i propri annidati: un solo livello.
+type ProjectedFit struct {
+	Fit             Fit
+	SkillProfile    *SkillProfile
+	Amount          int
+	ProjectionRange *float64
+	Active          bool
 }
 
 // TargetProfile (types.ts).

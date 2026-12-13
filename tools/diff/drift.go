@@ -75,6 +75,9 @@ func specTypes(spec fitSpec) []int {
 	for _, b := range spec.Boosters {
 		add(b.TypeID)
 	}
+	for _, t := range spec.extraTypes {
+		add(t)
+	}
 	return out
 }
 

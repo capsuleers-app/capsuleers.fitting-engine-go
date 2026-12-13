@@ -8,12 +8,14 @@ Percorsi relativi a questa cartella; orchestrazione in `../../CLAUDE.md`.
 
 ## Comandi
 ```bash
-go vet ./... && go run ./tools/lint && go test ./...   # unit + parità fixture 662/0 + coverage + droni
+go vet ./... && go run ./tools/lint && go test ./...   # unit + parità 662/0 + parity-ext + coverage + droni
 go test ./test/parity -run TestPyfaParity -count=1 -v  # verifica "Summary: 662 passed, 0 failed." (rtk nasconde i FAIL)
 bash scripts/gate.sh                                   # gate di rilascio completo (anche GOAMD64=v3 + drift data/)
 bash scripts/setup-pyfa-oracle.sh                      # oracolo pyfa in .pyfa/ al commit di PYFA_REF
 go run ./tools/diff -source=all                        # harness differenziale vs pyfa (generated|implants|workbench)
 go run ./tools/diff -recalibrate                       # dopo un cambio di pin: known-diffs.json + PYFA_REF
+go run ./tools/diff -source=scenarios|-write-ext       # parity-ext (test/parity-ext): scenari vs pyfa | rigenera fixture
+go run ./tools/diff -write-graphs                      # fixture dei grafici (getter pyfa); suite TestParityGraphs
 go run ./tools/stacking [-check] [-from-json]          # registro stacking da pyfa pinnato (-fetch-sde prima)
 go run ./tools/syncdata [-check|-version X.Y.Z|-latest]  # data/ dal tarball npm eve-fit-engine@VERSION
 go run ./tools/drift [-update]                         # effects.py di pyfa vs snapshot + LegacyEffectIDs
@@ -42,8 +44,10 @@ Comandi pesanti: `systemd-run --user --scope -p MemoryMax=6G …` e `go test -p 
 ## Aree (leggi solo se il task le tocca)
 | area | file | leggi se |
 |---|---|---|
+| grafici | docs/claude/graphs.md | tocchi `ComputeGraph`, `internal/graphs/` o la forma JSON dei grafici |
 | engine | docs/claude/engine.md | tocchi `fitengine/`, `internal/`: orchestratore, modificatori, stacking, derived |
 | gemello TS | docs/claude/twin.md | porti un fix da/verso eve-fit-engine, tocchi tabelle doppie o fixture |
 | parità | docs/claude/parity.md | tocchi `test/`, `tools/diff`, `tools/stacking`, oracolo/pin pyfa |
+| calore / RAH a mano | docs/claude/heat-rah.md | tocchi heat.go, reactive_hardener.go o i campi heat*/reactive* (contratto sito) |
 | rilascio | docs/claude/release.md | tocchi `VERSION`, `data/`, `tools/syncdata` o i workflow di CI/rilascio |
 | marchio | ../../docs/claude/brand.md | tocchi l'emblema |
