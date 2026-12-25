@@ -133,7 +133,7 @@ func runGraphs(root string, ds *types.FittingDataset, allV *types.SkillProfile) 
 			req := r.Request
 			// Stesse opzioni di computeOurs: un grafico di un fit sotto proiezioni (neut, fit proiettati)
 			// le vede come pyfa (graph_spec dell'oracolo costruisce il fit con build_fit + link_fits).
-			out, err := fitengine.ComputeGraph(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
+			out, err := fitengine.ComputeGraph(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: spec.Skills.profile(allV),
 				DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent,
 				CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits, ProjectedFits: spec.ProjectedFits,
 				Projected: spec.Projected}, &req)
