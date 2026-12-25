@@ -67,6 +67,8 @@ type scenario struct {
 	SystemEffectTypeID *int `json:"systemEffectTypeID"`
 	// SpoolPercent: spool dei riparatori remoti (Mutadaptive), a entrambi gli engine.
 	SpoolPercent *float64 `json:"spoolPercent"`
+	// Skills: skill del pilota (assente = All V), a entrambi gli engine.
+	Skills       *specSkills `json:"skills"`
 	CommandLinks []struct {
 		LinkType string  `json:"linkType"`
 		Strength float64 `json:"strength"`
@@ -123,6 +125,7 @@ func (sc scenario) spec() fitSpec {
 	s := sc.toSpec(sc.ID)
 	s.SystemEffectTypeID = sc.SystemEffectTypeID
 	s.SpoolPercent = sc.SpoolPercent
+	s.Skills = sc.Skills
 	for _, l := range sc.CommandLinks {
 		s.CommandLinks = append(s.CommandLinks, types.CommandLink{LinkType: l.LinkType, Strength: l.Strength,
 			Mindlink: l.Mindlink, Active: l.Active == nil || *l.Active})
@@ -214,7 +217,7 @@ func uniformProfile() *types.DamageProfile {
 // computeOurs is the engine side of every comparison (harness and ext suite): All-V, Uniform profile,
 // the options the spec carries.
 func computeOurs(ds *types.FittingDataset, allV *types.SkillProfile, uniform *types.DamageProfile, spec fitSpec) (*flat, error) {
-	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: allV,
+	c, err := fitengine.ComputeFit(toOurFit(spec), ds, &fitengine.ComputeFitOptions{SkillProfile: spec.Skills.profile(allV),
 		DamageProfile: uniform, SystemEffectTypeID: spec.SystemEffectTypeID, SpoolPercent: spec.SpoolPercent,
 		CommandLinks: spec.CommandLinks, CommandFits: spec.CommandFits, ProjectedFits: spec.ProjectedFits,
 		Projected: spec.Projected})

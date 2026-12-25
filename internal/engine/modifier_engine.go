@@ -304,25 +304,20 @@ func computeModifierValue(source *ItemState, mi *types.SdeModifierInfo, ctx *Fit
 			return &modifierValue{value: baseValue * level, scaled: true}
 		}
 		if mi.Func == "LocationRequiredSkillModifier" || mi.Func == "OwnerRequiredSkillModifier" {
+			// La skill e' solo il filtro sul bersaglio: vale anche se il pilota non l'ha addestrata.
 			if mi.SkillTypeID == nil {
-				return nil
-			}
-			if ctx.SkillLevel(*mi.SkillTypeID) == 0 {
 				return nil
 			}
 		}
 		return &modifierValue{value: baseValue, scaled: false}
 	}
 
-	// Moduli/cariche/droni/fighter/mode: il modificatore e' guardato dalla skill richiesta ma non scalato.
+	// Moduli/cariche/droni/fighter/mode: la skill SCEGLIE i bersagli (pyfa: item.requiresSkill), non scala e non
+	// chiede di essere addestrata. Il Siege Module perdeva il +200% danno missili a chi non ha XL Cruise Missiles.
 	if (source.Kind == KindModule || source.Kind == KindCharge || source.Kind == KindDrone ||
 		source.Kind == KindFighter || source.Kind == KindMode) &&
 		(mi.Func == "LocationRequiredSkillModifier" || mi.Func == "OwnerRequiredSkillModifier") {
 		if mi.SkillTypeID == nil {
-			return nil
-		}
-		level := ctx.SkillLevel(*mi.SkillTypeID)
-		if level == 0 {
 			return nil
 		}
 		return &modifierValue{value: baseValue, scaled: false}
@@ -344,10 +339,7 @@ func computeModifierValue(source *ItemState, mi *types.SdeModifierInfo, ctx *Fit
 			return nil
 		}
 		skillID := *mi.SkillTypeID
-		level := ctx.SkillLevel(skillID)
-		if level == 0 {
-			return nil // skill a 0: modificatore inattivo
-		}
+		// Valori fissi: come sopra, la skill e' solo un filtro e il suo livello non conta.
 		if source.Kind == KindShip {
 			return &modifierValue{value: baseValue, scaled: false}
 		}
@@ -356,6 +348,10 @@ func computeModifierValue(source *ItemState, mi *types.SdeModifierInfo, ctx *Fit
 		}
 		if ItemRequiresSkill(source, skillID) {
 			return &modifierValue{value: baseValue, scaled: false}
+		}
+		level := ctx.SkillLevel(skillID)
+		if level == 0 {
+			return nil // scalato per livello: a 0 non da' nulla
 		}
 		return &modifierValue{value: baseValue * level, scaled: true}
 	}

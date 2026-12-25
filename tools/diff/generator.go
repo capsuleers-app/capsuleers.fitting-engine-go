@@ -20,6 +20,7 @@ import (
 
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/fitengine"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/fitengine/checks"
+	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/omap"
 	"github.com/capsuleers-app/capsuleers.fitting-engine-go/internal/types"
 )
 
@@ -236,6 +237,31 @@ type specBooster struct {
 }
 
 // fitSpec is the engine-agnostic spec every source emits.
+// specSkills: ogni skill a Default tranne Levels.
+type specSkills struct {
+	Default int         `json:"default"`
+	Levels  map[int]int `json:"levels"`
+}
+
+// profile: il profilo per l'engine (nil = allV). Le skill a 0 restano fuori, come in un import ESI.
+func (s *specSkills) profile(allV *types.SkillProfile) *types.SkillProfile {
+	if s == nil {
+		return allV
+	}
+	skills := omap.New[int, int]()
+	for i := 0; i < allV.Skills.Len(); i++ {
+		id, _ := allV.Skills.At(i)
+		level := s.Default
+		if l, ok := s.Levels[id]; ok {
+			level = l
+		}
+		if level > 0 {
+			skills.Set(id, level)
+		}
+	}
+	return &types.SkillProfile{Name: "scenario pilot", Source: "manual", Skills: skills}
+}
+
 type fitSpec struct {
 	ShipTypeID int
 	FitType    string
@@ -252,6 +278,8 @@ type fitSpec struct {
 	SystemEffectTypeID *int
 	// SpoolPercent: spool dei riparatori remoti (0..1), a entrambi gli engine; nil = default (1).
 	SpoolPercent *float64
+	// Skills: skill del pilota, a entrambi gli engine; nil = All V.
+	Skills *specSkills
 	// CommandLinks: link generici (engine; all'oracolo vanno verbatim in oracleExtra).
 	CommandLinks  []types.CommandLink
 	CommandFits   []types.CommandFit

@@ -37,7 +37,7 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   l'oracolo, quindi identici al TS per costruzione; rifiuta se un tipo è in deriva). Mai a mano.
 - `TestParityExt` (`tools/diff/ext_test.go`, dentro `go test ./...` e `scripts/gate.sh`): engine vs fixture,
   ogni chiave dello schema = 1 asserzione, tolleranza dell'harness (1 % / 0,01). Gate:
-  `Summary ext: N passed, 0 failed.` (oggi 6261, 70 scenari, 0 pending).
+  `Summary ext: N passed, 0 failed.` (oggi 6624, 74 scenari, 0 pending).
 - `go run ./tools/diff -source=scenarios`: stessi scenari contro pyfa dal vivo; NON ancora in `-source=all`.
 - Grafici (`docs/claude/graphs.md`): `graph-scenarios.json` (fit + `requests` = GraphRequest) e
   `fixtures-graphs.json` (serie dei getter di pyfa, op `graph-fixtures`, `go run ./tools/diff -write-graphs`,
@@ -53,6 +53,10 @@ fit proiettati, RR, mining: piano SITE-230 in `../../docs/claude/pyfa-parity-pla
   (cicli arrotondati da noi, troncati con int() in pyfa) e 29193/30391, che pyfa non sa proiettare.
   Bomba e fighter risolti in fix/fighter-bomb-dps (scenari `dps-*`): ciclo d'arma + `moduleReactivationDelay`,
   durata per abilità fighter, squadrone limitato a `fighterSquadronMaxSize`, abilità accese come pyfa.
+- Skill del pilota (scenari `skl-*`): chiave `skills` `{"default": 0..5, "levels": {"<typeID>": n}}` a oracolo ed
+  engine, assente = All V. Gli altri corpora sono solo All V e non vedevano i filtri per skill legati al livello:
+  la skill di un Location/OwnerRequiredSkillModifier SCEGLIE i bersagli, non va addestrata (bug report 110, siege).
+  Dopo il fix il corpus `generated` a skill 0 e III e' uguale a pyfa (prima, a 0, 408 fit su 1720 diversi).
 - Schema: `offense.droneDps` = droni + fighter (come `getDroneDps` di pyfa); per item, sommati per tipo,
   `offense.droneDpsByType.<typeID>`, `offense.fighterAbilityDps.<typeID>.<effectID>` e
   `offense.fighterAbilityEnabled.<typeID>.<effectID>` (= `drones[id].dps`, `fighters[id].abilities`).
